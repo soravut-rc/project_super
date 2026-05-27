@@ -146,13 +146,13 @@ function NewProjectDialog({ onClose, onCreated, userId }: { onClose: () => void;
           onSubmit={(e) => { e.preventDefault(); setErr(null); create.mutate(); }}
           className="mt-5 space-y-3"
         >
-          <Field label="Project name"><input value={name} onChange={(e) => setName(e.target.value)} required className="input" placeholder="Acme rollout" /></Field>
-          <Field label="Customer"><input value={customer} onChange={(e) => setCustomer(e.target.value)} className="input" placeholder="Acme Corp" /></Field>
+          <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Project name" className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40" />
+          <input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Customer" className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40" />
           <div className="grid grid-cols-2 gap-2">
-            <Field label="Start date"><input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="input" /></Field>
-            <Field label="End date"><input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="input" /></Field>
+            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="rounded-md border bg-surface px-3 py-2 text-sm" />
+            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="rounded-md border bg-surface px-3 py-2 text-sm" />
           </div>
-          <Field label="Contract value (USD)"><input type="number" min="0" value={contract} onChange={(e) => setContract(e.target.value)} className="input" placeholder="100000" /></Field>
+          <input type="number" min="0" value={contract} onChange={(e) => setContract(e.target.value)} placeholder="Contract value (USD)" className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40" />
           {err && <div className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</div>}
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent">Cancel</button>
