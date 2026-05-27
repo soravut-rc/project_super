@@ -161,7 +161,7 @@ function NewProjectDialog({ onClose, onCreated, userId }: { onClose: () => void;
             </button>
           </div>
         </form>
-        <style>{`.input{width:100%;border-radius:0.375rem;border:1px solid var(--border);background:var(--surface);padding:0.5rem 0.75rem;font-size:0.875rem;outline:none}.input:focus{box-shadow:0 0 0 2px color-mix(in oklab, var(--ring) 40%, transparent)}`}</style>
+        
       </motion.div>
     </motion.div>
   );
