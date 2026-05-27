@@ -13,18 +13,19 @@ export const Route = createFileRoute("/login")({
 function LoginPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
   const [err, setErr] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => { if (user) navigate({ to: "/dashboard", replace: true }); }, [user, navigate]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErr(null); setBusy(true);
+    setErr(null); setInfo(null); setBusy(true);
     try {
       if (mode === "signup") {
         const { error } = await supabase.auth.signUp({
@@ -35,6 +36,12 @@ function LoginPage() {
           },
         });
         if (error) throw error;
+      } else if (mode === "forgot") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}/reset-password`,
+        });
+        if (error) throw error;
+        setInfo("If an account exists for this email, a reset link has been sent.");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
@@ -77,9 +84,13 @@ function LoginPage() {
           transition={{ duration: 0.4 }}
           className="w-full max-w-sm"
         >
-          <h1 className="font-serif text-3xl">{mode === "signin" ? "Welcome back" : "Create your account"}</h1>
+          <h1 className="font-serif text-3xl">
+            {mode === "signin" ? "Welcome back" : mode === "signup" ? "Create your account" : "Reset your password"}
+          </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {mode === "signin" ? "Sign in to continue to your workspace." : "Start managing projects in minutes."}
+            {mode === "signin" ? "Sign in to continue to your workspace."
+              : mode === "signup" ? "Start managing projects in minutes."
+              : "Enter your email and we'll send you a reset link."}
           </p>
 
           <form onSubmit={submit} className="mt-8 space-y-3">
@@ -100,30 +111,52 @@ function LoginPage() {
               className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40"
               required
             />
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password"
-              className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40"
-              minLength={6}
-              required
-            />
+            {mode !== "forgot" && (
+              <input
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Password"
+                className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40"
+                minLength={6}
+                required
+              />
+            )}
+            {mode === "signin" && (
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => { setMode("forgot"); setErr(null); setInfo(null); }}
+                  className="text-xs text-muted-foreground hover:text-foreground"
+                >
+                  Forgot password?
+                </button>
+              </div>
+            )}
             {err && <div className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</div>}
+            {info && <div className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">{info}</div>}
             <button
               type="submit"
               disabled={busy}
               className="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
             >
-              {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
+              {busy ? "Please wait…"
+                : mode === "signin" ? "Sign in"
+                : mode === "signup" ? "Create account"
+                : "Send reset link"}
             </button>
           </form>
 
           <button
-            onClick={() => { setMode(mode === "signin" ? "signup" : "signin"); setErr(null); }}
+            onClick={() => {
+              setMode(mode === "signin" ? "signup" : "signin");
+              setErr(null); setInfo(null);
+            }}
             className="mt-5 text-xs text-muted-foreground hover:text-foreground"
           >
-            {mode === "signin" ? "Don't have an account? Sign up" : "Already have an account? Sign in"}
+            {mode === "signin" ? "Don't have an account? Sign up"
+              : mode === "signup" ? "Already have an account? Sign in"
+              : "Back to sign in"}
           </button>
         </motion.div>
       </div>
