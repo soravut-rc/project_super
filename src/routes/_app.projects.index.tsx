@@ -80,57 +80,14 @@ function ProjectsPage() {
         )}
       </header>
 
-      <div className="mt-8 rounded-xl border bg-surface overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-surface-muted/60 text-muted-foreground">
-            <tr className="text-left">
-              <th className="px-4 py-2.5 font-medium">Code</th>
-              <th className="px-4 py-2.5 font-medium">Name</th>
-              <th className="px-4 py-2.5 font-medium">Customer</th>
-              <th className="px-4 py-2.5 font-medium">Status</th>
-              <th className="px-4 py-2.5 font-medium text-right">Contract</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {isLoading && (
-              <tr>
-                <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
-                  Loading…
-                </td>
-              </tr>
-            )}
-            {!isLoading && !projects?.length && (
-              <tr>
-                <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
-                  No projects yet.
-                </td>
-              </tr>
-            )}
-            {projects?.map((p) => (
-              <tr key={p.id} className="hover:bg-accent/40">
-                <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{p.code}</td>
-                <td className="px-4 py-3">
-                  <Link
-                    to="/projects/$id"
-                    params={{ id: p.id }}
-                    className="font-medium hover:underline"
-                  >
-                    {p.name}
-                  </Link>
-                </td>
-                <td className="px-4 py-3 text-muted-foreground">{p.customer ?? "—"}</td>
-                <td className="px-4 py-3">
-                  <StatusBadge status={p.status as ProjectStatus} />
-                </td>
-                <td className="px-4 py-3 text-right tabular-nums">
-                  {p.contract_value
-                    ? `$${Number(p.contract_value).toLocaleString()}`
-                    : "—"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="mt-8">
+        <DataTable
+          columns={projectColumns}
+          data={(projects ?? []) as ProjectRow[]}
+          isLoading={isLoading}
+          emptyMessage="No projects yet."
+          pageSize={10}
+        />
       </div>
 
       {user && (
@@ -143,6 +100,55 @@ function ProjectsPage() {
     </div>
   );
 }
+
+const projectColumns: ColumnDef<ProjectRow>[] = [
+  {
+    accessorKey: "code",
+    header: "Code",
+    cell: ({ row }) => (
+      <span className="font-mono text-xs text-muted-foreground">{row.original.code}</span>
+    ),
+  },
+  {
+    accessorKey: "name",
+    header: "Name",
+    cell: ({ row }) => (
+      <Link
+        to="/projects/$id"
+        params={{ id: row.original.id }}
+        className="font-medium hover:underline"
+      >
+        {row.original.name}
+      </Link>
+    ),
+  },
+  {
+    accessorKey: "customer",
+    header: "Customer",
+    cell: ({ row }) => (
+      <span className="text-muted-foreground">{row.original.customer ?? "—"}</span>
+    ),
+  },
+  {
+    accessorKey: "status",
+    header: "Status",
+    cell: ({ row }) => <StatusBadge status={row.original.status} />,
+  },
+  {
+    accessorKey: "contract_value",
+    header: () => <div className="text-right">Contract</div>,
+    cell: ({ row }) => (
+      <div className="text-right tabular-nums">
+        {row.original.contract_value
+          ? `$${Number(row.original.contract_value).toLocaleString()}`
+          : "—"}
+      </div>
+    ),
+    sortingFn: (a, b) =>
+      Number(a.original.contract_value ?? 0) - Number(b.original.contract_value ?? 0),
+  },
+];
+
 
 const projectSchema = z
   .object({
