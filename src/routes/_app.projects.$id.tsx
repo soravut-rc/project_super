@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -78,6 +78,28 @@ function ProjectDetail() {
       return (data ?? []) as KanbanTask[];
     },
   });
+
+  // Realtime: any insert/update/delete on this project's tasks invalidates the cache
+  useEffect(() => {
+    const channel = supabase
+      .channel(`tasks:${id}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "tasks",
+          filter: `project_id=eq.${id}`,
+        },
+        () => {
+          qc.invalidateQueries({ queryKey: ["tasks", id] });
+        },
+      )
+      .subscribe();
+    return () => {
+      supabase.removeChannel(channel);
+    };
+  }, [id, qc]);
 
   const persist = useMutation({
     mutationFn: async (v: TaskMove) => {
