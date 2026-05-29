@@ -2,6 +2,13 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import {
+  TaskStatusBadge,
+  PriorityBadge,
+  type TaskStatus,
+  type Priority,
+} from "@/lib/status";
+
 
 export const Route = createFileRoute("/_app/tasks")({
   head: () => ({ meta: [{ title: "My Tasks — Atelier PM" }] }),
