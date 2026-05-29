@@ -1,10 +1,32 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { Plus } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { Plus, X } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
+import { StatusBadge, type ProjectStatus } from "@/lib/status";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/_app/projects/")({
   head: () => ({ meta: [{ title: "Projects — Atelier PM" }] }),
@@ -14,13 +36,15 @@ export const Route = createFileRoute("/_app/projects/")({
 function ProjectsPage() {
   const { roles, user } = useAuth();
   const canCreate = roles.includes("admin") || roles.includes("head_pm");
-  const qc = useQueryClient();
   const [open, setOpen] = useState(false);
 
   const { data: projects, isLoading } = useQuery({
     queryKey: ["projects"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("projects").select("*").order("created_at", { ascending: false });
+      const { data, error } = await supabase
+        .from("projects")
+        .select("*")
+        .order("created_at", { ascending: false });
       if (error) throw error;
       return data;
     },
@@ -34,14 +58,13 @@ function ProjectsPage() {
           <h1 className="font-serif text-3xl mt-1">Projects</h1>
         </div>
         {canCreate ? (
-          <button
-            onClick={() => setOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90"
-          >
+          <Button size="sm" onClick={() => setOpen(true)}>
             <Plus className="size-3.5" /> New project
-          </button>
+          </Button>
         ) : (
-          <div className="text-xs text-muted-foreground">Read-only · ask an admin to add projects</div>
+          <div className="text-xs text-muted-foreground">
+            Read-only · ask an admin to add projects
+          </div>
         )}
       </header>
 
@@ -58,23 +81,39 @@ function ProjectsPage() {
           </thead>
           <tbody className="divide-y">
             {isLoading && (
-              <tr><td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">Loading…</td></tr>
+              <tr>
+                <td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">
+                  Loading…
+                </td>
+              </tr>
             )}
             {!isLoading && !projects?.length && (
-              <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">No projects yet.</td></tr>
+              <tr>
+                <td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">
+                  No projects yet.
+                </td>
+              </tr>
             )}
             {projects?.map((p) => (
               <tr key={p.id} className="hover:bg-accent/40">
                 <td className="px-4 py-3 font-mono text-xs text-muted-foreground">{p.code}</td>
                 <td className="px-4 py-3">
-                  <Link to="/projects/$id" params={{ id: p.id }} className="font-medium hover:underline">
+                  <Link
+                    to="/projects/$id"
+                    params={{ id: p.id }}
+                    className="font-medium hover:underline"
+                  >
                     {p.name}
                   </Link>
                 </td>
                 <td className="px-4 py-3 text-muted-foreground">{p.customer ?? "—"}</td>
-                <td className="px-4 py-3"><StatusPill status={p.status} /></td>
+                <td className="px-4 py-3">
+                  <StatusBadge status={p.status as ProjectStatus} />
+                </td>
                 <td className="px-4 py-3 text-right tabular-nums">
-                  {p.contract_value ? `$${Number(p.contract_value).toLocaleString()}` : "—"}
+                  {p.contract_value
+                    ? `$${Number(p.contract_value).toLocaleString()}`
+                    : "—"}
                 </td>
               </tr>
             ))}
@@ -82,87 +121,183 @@ function ProjectsPage() {
         </table>
       </div>
 
-      <AnimatePresence>
-        {open && <NewProjectDialog onClose={() => setOpen(false)} onCreated={() => { qc.invalidateQueries({ queryKey: ["projects"] }); setOpen(false); }} userId={user!.id} />}
-      </AnimatePresence>
+      {user && (
+        <NewProjectDialog
+          open={open}
+          onOpenChange={setOpen}
+          userId={user.id}
+        />
+      )}
     </div>
   );
 }
 
-function StatusPill({ status }: { status: string }) {
-  const map: Record<string, string> = {
-    planning: "bg-muted text-muted-foreground",
-    active: "bg-info/15 text-info",
-    on_hold: "bg-warning/15 text-warning",
-    completed: "bg-success/15 text-success",
-    cancelled: "bg-destructive/15 text-destructive",
-  };
-  return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${map[status] ?? ""}`}>
-      {status.replace("_", " ")}
-    </span>
+const projectSchema = z
+  .object({
+    name: z.string().trim().min(1, "Project name is required").max(120),
+    customer: z.string().trim().max(120).optional().or(z.literal("")),
+    contract_value: z
+      .string()
+      .optional()
+      .refine((v) => !v || (!Number.isNaN(Number(v)) && Number(v) >= 0), {
+        message: "Must be a positive number",
+      }),
+    start_date: z.string().optional().or(z.literal("")),
+    end_date: z.string().optional().or(z.literal("")),
+  })
+  .refine(
+    (v) => !v.start_date || !v.end_date || v.start_date <= v.end_date,
+    { message: "End date must be after start date", path: ["end_date"] },
   );
-}
 
-function NewProjectDialog({ onClose, onCreated, userId }: { onClose: () => void; onCreated: () => void; userId: string }) {
-  const [name, setName] = useState("");
-  const [customer, setCustomer] = useState("");
-  const [contract, setContract] = useState("");
-  const [start, setStart] = useState("");
-  const [end, setEnd] = useState("");
-  const [err, setErr] = useState<string | null>(null);
+type ProjectForm = z.infer<typeof projectSchema>;
+
+function NewProjectDialog({
+  open,
+  onOpenChange,
+  userId,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  userId: string;
+}) {
+  const qc = useQueryClient();
+  const form = useForm<ProjectForm>({
+    resolver: zodResolver(projectSchema),
+    defaultValues: {
+      name: "",
+      customer: "",
+      contract_value: "",
+      start_date: "",
+      end_date: "",
+    },
+  });
 
   const create = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (v: ProjectForm) => {
       const { error } = await supabase.from("projects").insert({
-        name, customer: customer || null,
-        contract_value: contract ? Number(contract) : 0,
-        start_date: start || null, end_date: end || null,
-        created_by: userId, pm_owner: userId,
-        code: "", // trigger fills
+        name: v.name,
+        customer: v.customer || null,
+        contract_value: v.contract_value ? Number(v.contract_value) : 0,
+        start_date: v.start_date || null,
+        end_date: v.end_date || null,
+        created_by: userId,
+        pm_owner: userId,
+        code: "",
       } as any);
       if (error) throw error;
     },
-    onSuccess: onCreated,
-    onError: (e: any) => setErr(e.message),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      toast.success("Project created");
+      form.reset();
+      onOpenChange(false);
+    },
+    onError: (e: any) => toast.error(e.message ?? "Failed to create project"),
   });
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 bg-foreground/30 backdrop-blur-sm grid place-items-center p-4"
-      onClick={onClose}
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        onOpenChange(o);
+        if (!o) form.reset();
+      }}
     >
-      <motion.div
-        initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}
-        className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="font-serif text-xl">New project</h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X className="size-4" /></button>
-        </div>
-        <form
-          onSubmit={(e) => { e.preventDefault(); setErr(null); create.mutate(); }}
-          className="mt-5 space-y-3"
-        >
-          <input value={name} onChange={(e) => setName(e.target.value)} required placeholder="Project name" className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40" />
-          <input value={customer} onChange={(e) => setCustomer(e.target.value)} placeholder="Customer" className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40" />
-          <div className="grid grid-cols-2 gap-2">
-            <input type="date" value={start} onChange={(e) => setStart(e.target.value)} className="rounded-md border bg-surface px-3 py-2 text-sm" />
-            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)} className="rounded-md border bg-surface px-3 py-2 text-sm" />
-          </div>
-          <input type="number" min="0" value={contract} onChange={(e) => setContract(e.target.value)} placeholder="Contract value (USD)" className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40" />
-          {err && <div className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</div>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent">Cancel</button>
-            <button type="submit" disabled={create.isPending} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90 disabled:opacity-50">
-              {create.isPending ? "Creating…" : "Create project"}
-            </button>
-          </div>
-        </form>
-        
-      </motion.div>
-    </motion.div>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="font-serif text-xl">New project</DialogTitle>
+          <DialogDescription>
+            Add a project to your portfolio. You can refine details later.
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit((v) => create.mutate(v))}
+            className="space-y-4"
+          >
+            <FormField
+              control={form.control}
+              name="name"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Project name</FormLabel>
+                  <FormControl>
+                    <Input placeholder="Acme rebrand" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="customer"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Customer</FormLabel>
+                  <FormControl>
+                    <Input placeholder="Optional" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <FormField
+                control={form.control}
+                name="start_date"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Start date</FormLabel>
+                    <FormControl>
+                      <Input type="date" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="end_date"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>End date</FormLabel>
+                    <FormControl>
+                      <Input type="date" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+            <FormField
+              control={form.control}
+              name="contract_value"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Contract value (USD)</FormLabel>
+                  <FormControl>
+                    <Input type="number" min={0} placeholder="0" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={create.isPending}>
+                {create.isPending ? "Creating…" : "Create project"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
   );
 }

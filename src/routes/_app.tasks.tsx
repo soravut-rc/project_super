@@ -2,6 +2,13 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
+import {
+  TaskStatusBadge,
+  PriorityBadge,
+  type TaskStatus,
+  type Priority,
+} from "@/lib/status";
+
 
 export const Route = createFileRoute("/_app/tasks")({
   head: () => ({ meta: [{ title: "My Tasks — Atelier PM" }] }),
@@ -51,8 +58,9 @@ function MyTasks() {
                     {t.projects?.code} · {t.projects?.name}
                   </Link>
                 </td>
-                <td className="px-4 py-3 capitalize text-xs">{t.status.replace("_", " ")}</td>
-                <td className="px-4 py-3 capitalize text-xs">{t.priority}</td>
+                <td className="px-4 py-3"><TaskStatusBadge status={t.status as TaskStatus} /></td>
+                <td className="px-4 py-3"><PriorityBadge priority={t.priority as Priority} /></td>
+
                 <td className="px-4 py-3 text-xs text-muted-foreground">
                   {t.end_date ? new Date(t.end_date).toLocaleDateString() : "—"}
                 </td>
