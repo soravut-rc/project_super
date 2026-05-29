@@ -489,6 +489,40 @@ export function CostSheet({ projectId }: { projectId: string }) {
         onOpenChange={(o) => !o && setAddChildFor(null)}
         onSubmit={(v) => addChild.mutate(v)}
       />
+      <EditCostDialog
+        row={editRow}
+        onOpenChange={(o) => !o && setEditRow(null)}
+        onSubmit={(patch) => {
+          if (editRow) updateRow.mutate({ id: editRow.id, patch });
+        }}
+      />
+      <AlertDialog
+        open={!!deleteRow}
+        onOpenChange={(o) => !o && setDeleteRow(null)}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete cost item?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteRow && !deleteRow.parent_id
+                ? "This will also delete all itemized actual costs under this category."
+                : "This action cannot be undone."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              onClick={() => {
+                if (deleteRow) deleteRowMut.mutate(deleteRow);
+                setDeleteRow(null);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
