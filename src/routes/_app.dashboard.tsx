@@ -145,8 +145,8 @@ function Dashboard() {
                   formatter={(v: number) => fmt(v)}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="Budget" fill={CHART_COLORS.budget} radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Spent" fill={CHART_COLORS.spent} radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Budget" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Spent" fill="#10b981" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>
