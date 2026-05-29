@@ -219,7 +219,63 @@ export function CostSheet({ projectId }: { projectId: string }) {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 
-  return (
+  const updateRow = useMutation({
+    mutationFn: async (v: { id: string; patch: Partial<CostRow> }) => {
+      const { error } = await supabase
+        .from("project_costs")
+        .update(v.patch)
+        .eq("id", v.id);
+      if (error) throw error;
+    },
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<CostRow[]>(key);
+      qc.setQueryData<CostRow[]>(key, (cur) =>
+        (cur ?? []).map((r) => (r.id === v.id ? { ...r, ...v.patch } : r)),
+      );
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(key, ctx.prev);
+      toast.error(e?.message ?? "Failed to update");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
+
+  const deleteRowMut = useMutation({
+    mutationFn: async (row: CostRow) => {
+      // If parent, delete children first (no FK cascade assumed)
+      if (!row.parent_id) {
+        const { error: childErr } = await supabase
+          .from("project_costs")
+          .delete()
+          .eq("parent_id", row.id);
+        if (childErr) throw childErr;
+      }
+      const { error } = await supabase
+        .from("project_costs")
+        .delete()
+        .eq("id", row.id);
+      if (error) throw error;
+    },
+    onMutate: async (row) => {
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<CostRow[]>(key);
+      qc.setQueryData<CostRow[]>(key, (cur) =>
+        (cur ?? []).filter(
+          (r) => r.id !== row.id && (row.parent_id ? true : r.parent_id !== row.id),
+        ),
+      );
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(key, ctx.prev);
+      toast.error(e?.message ?? "Failed to delete");
+    },
+    onSuccess: () => toast.success("Deleted"),
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
+
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
