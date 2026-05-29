@@ -160,7 +160,7 @@ function Dashboard() {
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
                 <XAxis dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={11} />
                 <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11}
-                  tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+                  tickFormatter={(v) => `฿${(v / 1000).toFixed(0)}k`} />
                 <Tooltip
                   contentStyle={{
                     background: "hsl(var(--popover))",
