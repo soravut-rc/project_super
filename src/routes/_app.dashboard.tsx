@@ -57,7 +57,16 @@ function Dashboard() {
     },
   });
 
-  const rows = data ?? [];
+  const allRows = data ?? [];
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+
+  const rows = useMemo(() => {
+    if (statusFilter === "all") return allRows;
+    return allRows.filter(
+      (r) => String(r.project_status ?? "").toLowerCase() === statusFilter,
+    );
+  }, [allRows, statusFilter]);
+
   const activeCount = rows.filter(
     (r) => !["completed", "cancelled", "archived"].includes(String(r.project_status ?? "").toLowerCase()),
   ).length;
@@ -67,17 +76,19 @@ function Dashboard() {
   const totalUnplanned = rows.reduce((s, r) => s + Number(r.total_unplanned_spent || 0), 0);
   const totalPlanned = Math.max(totalSpent - totalUnplanned, 0);
 
-  const barData = rows.slice(0, 12).map((r) => ({
-    name: r.project_name.length > 14 ? r.project_name.slice(0, 12) + "…" : r.project_name,
-    Budget: Number(r.total_budget || 0),
-    Spent: Number(r.total_spent || 0),
-  }));
+  const barData = [...rows]
+    .sort((a, b) => Number(b.total_budget || 0) - Number(a.total_budget || 0))
+    .slice(0, 10)
+    .map((r) => ({
+      name: r.project_name.length > 14 ? r.project_name.slice(0, 12) + "…" : r.project_name,
+      Budget: Number(r.total_budget || 0),
+      Spent: Number(r.total_spent || 0),
+    }));
 
   const pieData = [
     { name: "Planned", value: totalPlanned },
     { name: "Unplanned", value: totalUnplanned },
   ];
-  const PIE_COLORS = [CHART_COLORS.planned, CHART_COLORS.unplanned];
 
   const kpis = [
     { label: "Active Projects", value: activeCount.toString(), icon: Briefcase, tone: "text-foreground" },
@@ -93,13 +104,26 @@ function Dashboard() {
 
   return (
     <div className="max-w-7xl mx-auto px-6 py-10">
-      <header className="flex items-end justify-between">
+      <header className="flex items-end justify-between gap-4 flex-wrap">
         <div>
           <p className="text-xs uppercase tracking-wider text-muted-foreground">Executive Overview</p>
           <h1 className="font-serif text-3xl mt-1">Portfolio Dashboard</h1>
         </div>
         <div className="flex items-center gap-3">
           <p className="text-xs text-muted-foreground">{rows.length} projects in view</p>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[180px] h-9">
+              <SelectValue placeholder="Filter by Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Projects</SelectItem>
+              <SelectItem value="planning">Planning</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="on_hold">On Hold</SelectItem>
+              <SelectItem value="completed">Completed</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
           <ThemeToggle />
         </div>
       </header>
