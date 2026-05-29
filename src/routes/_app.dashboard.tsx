@@ -73,7 +73,7 @@ function Dashboard() {
     { name: "Planned", value: totalPlanned },
     { name: "Unplanned", value: totalUnplanned },
   ];
-  const PIE_COLORS = ["hsl(var(--primary))", "hsl(var(--destructive))"];
+  const PIE_COLORS = [CHART_COLORS.planned, CHART_COLORS.unplanned];
 
   const kpis = [
     { label: "Active Projects", value: activeCount.toString(), icon: Briefcase, tone: "text-foreground" },
