@@ -43,7 +43,7 @@ type ProjectSummary = {
 };
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n || 0);
+  new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB", maximumFractionDigits: 2 }).format(n || 0);
 
 function Dashboard() {
   const { data, isLoading } = useQuery({
