@@ -435,6 +435,30 @@ function TaskDetailDialog({
                 }
               />
             </div>
+            <div className="pt-3">
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs text-muted-foreground">Progress</span>
+                <span className="text-xs font-medium tabular-nums">
+                  {task.progress ?? 0}%
+                </span>
+              </div>
+              <Slider
+                value={[task.progress ?? 0]}
+                min={0}
+                max={100}
+                step={5}
+                onValueChange={(v) =>
+                  qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
+                    (prev ?? []).map((t) =>
+                      t.id === task.id ? { ...t, progress: v[0] } : t,
+                    ),
+                  )
+                }
+                onValueCommit={(v) =>
+                  updateProgress.mutate({ taskId: task.id, progress: v[0] })
+                }
+              />
+            </div>
             <div className="pt-2">
               <SubtaskChecklist taskId={task.id} />
             </div>
