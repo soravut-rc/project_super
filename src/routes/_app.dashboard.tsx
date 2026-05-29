@@ -10,9 +10,18 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import {
-  Briefcase, Wallet, TrendingDown, TrendingUp, AlertTriangle,
+  Briefcase, Wallet, TrendingDown, TrendingUp, AlertTriangle, Sun, Moon,
 } from "lucide-react";
 import { motion } from "framer-motion";
+import { useTheme } from "@/hooks/use-theme";
+import { Button } from "@/components/ui/button";
+
+const CHART_COLORS = {
+  budget: "#6366f1",    // Indigo
+  spent: "#10b981",     // Emerald
+  planned: "#3b82f6",   // Blue
+  unplanned: "#ef4444", // Red
+};
 
 export const Route = createFileRoute("/_app/dashboard")({
   head: () => ({ meta: [{ title: "Executive Dashboard — Atelier PM" }] }),
@@ -64,7 +73,7 @@ function Dashboard() {
     { name: "Planned", value: totalPlanned },
     { name: "Unplanned", value: totalUnplanned },
   ];
-  const PIE_COLORS = ["hsl(var(--primary))", "hsl(var(--destructive))"];
+  const PIE_COLORS = [CHART_COLORS.planned, CHART_COLORS.unplanned];
 
   const kpis = [
     { label: "Active Projects", value: activeCount.toString(), icon: Briefcase, tone: "text-foreground" },
@@ -85,7 +94,10 @@ function Dashboard() {
           <p className="text-xs uppercase tracking-wider text-muted-foreground">Executive Overview</p>
           <h1 className="font-serif text-3xl mt-1">Portfolio Dashboard</h1>
         </div>
-        <p className="text-xs text-muted-foreground">{rows.length} projects in view</p>
+        <div className="flex items-center gap-3">
+          <p className="text-xs text-muted-foreground">{rows.length} projects in view</p>
+          <ThemeToggle />
+        </div>
       </header>
 
       {/* KPI cards */}
@@ -131,8 +143,8 @@ function Dashboard() {
                   formatter={(v: number) => fmt(v)}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="Budget" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Spent" fill="hsl(var(--accent-foreground))" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Budget" fill={CHART_COLORS.budget} radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Spent" fill={CHART_COLORS.spent} radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>
@@ -248,5 +260,20 @@ function StatusPill({ status }: { status: string }) {
     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${map[status] ?? ""}`}>
       {status?.replace("_", " ")}
     </span>
+  );
+}
+
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  return (
+    <Button
+      variant="outline"
+      size="icon"
+      onClick={toggle}
+      aria-label="Toggle theme"
+      className="size-9"
+    >
+      {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
+    </Button>
   );
 }
