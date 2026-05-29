@@ -222,9 +222,14 @@ function ProjectDetail() {
           </div>
           <h1 className="font-serif text-3xl mt-1">{project?.name ?? "—"}</h1>
         </div>
-        <Button size="sm" onClick={() => setAdding(true)}>
-          <Plus className="size-3.5" /> Add task
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button size="sm" variant="outline" onClick={() => setSettingsOpen(true)}>
+            <Settings className="size-3.5" /> Settings
+          </Button>
+          <Button size="sm" onClick={() => setAdding(true)}>
+            <Plus className="size-3.5" /> Add task
+          </Button>
+        </div>
       </header>
 
       <div className="mt-8">
