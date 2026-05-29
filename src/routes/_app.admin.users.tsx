@@ -3,10 +3,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { X } from "lucide-react";
+import type { ColumnDef } from "@tanstack/react-table";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { ALL_ROLES, ROLE, RoleBadge, type Role } from "@/lib/status";
 import { Button } from "@/components/ui/button";
+import { DataTable } from "@/components/data-table";
 import {
   Select,
   SelectContent,
@@ -30,6 +32,14 @@ export const Route = createFileRoute("/_app/admin/users")({
   component: AdminUsersPage,
 });
 
+type UserRow = {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  created_at: string;
+  roles: Role[];
+};
+
 function AdminUsersPage() {
   const { roles, loading, user } = useAuth();
   const qc = useQueryClient();
@@ -41,7 +51,7 @@ function AdminUsersPage() {
   const { data, isLoading } = useQuery({
     queryKey: ["admin-users"],
     enabled: isAdmin,
-    queryFn: async () => {
+    queryFn: async (): Promise<UserRow[]> => {
       const [{ data: profiles, error: pe }, { data: ur, error: re }] =
         await Promise.all([
           supabase
@@ -96,6 +106,92 @@ function AdminUsersPage() {
     onError: (e: any) => toast.error(e.message ?? "Failed to revoke role"),
   });
 
+  const columns = useMemo<ColumnDef<UserRow>[]>(
+    () => [
+      {
+        accessorKey: "full_name",
+        header: "User",
+        sortingFn: (a, b) =>
+          (a.original.full_name ?? a.original.email ?? "").localeCompare(
+            b.original.full_name ?? b.original.email ?? "",
+          ),
+        cell: ({ row }) => {
+          const u = row.original;
+          return (
+            <div className="flex items-center gap-2.5">
+              <div className="size-8 rounded-full bg-accent text-accent-foreground grid place-items-center font-medium text-xs">
+                {(u.full_name ?? u.email ?? "?").slice(0, 1).toUpperCase()}
+              </div>
+              <div className="min-w-0">
+                <div className="font-medium truncate">{u.full_name ?? "—"}</div>
+                <div className="text-xs text-muted-foreground truncate">
+                  {u.email}
+                </div>
+              </div>
+            </div>
+          );
+        },
+      },
+      {
+        id: "roles",
+        header: "Roles",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const u = row.original;
+          if (u.roles.length === 0)
+            return <span className="text-xs text-muted-foreground">None</span>;
+          return (
+            <div className="flex flex-wrap gap-1.5">
+              {u.roles.map((r) => {
+                const lastAdminLock = r === "admin" && adminCount <= 1;
+                return (
+                  <RoleBadge key={r} role={r}>
+                    <button
+                      type="button"
+                      disabled={lastAdminLock || revoke.isPending}
+                      onClick={() =>
+                        setPendingRevoke({
+                          userId: u.id,
+                          userLabel: u.full_name ?? u.email ?? "this user",
+                          role: r,
+                        })
+                      }
+                      title={
+                        lastAdminLock
+                          ? "Cannot remove the last admin"
+                          : "Revoke role"
+                      }
+                      className="opacity-70 hover:opacity-100 disabled:opacity-30 disabled:cursor-not-allowed"
+                    >
+                      <X className="size-3" />
+                    </button>
+                  </RoleBadge>
+                );
+              })}
+            </div>
+          );
+        },
+      },
+      {
+        id: "assign",
+        header: "Assign role",
+        enableSorting: false,
+        cell: ({ row }) => {
+          const u = row.original;
+          const available = ALL_ROLES.filter((r) => !u.roles.includes(r));
+          return (
+            <RoleAssigner
+              available={available}
+              disabled={assign.isPending}
+              onAssign={(role) => assign.mutate({ userId: u.id, role })}
+            />
+          );
+        },
+      },
+    ],
+    [adminCount, assign, revoke.isPending],
+  );
+
   if (loading) return null;
   if (!isAdmin) return <Navigate to="/dashboard" />;
 
@@ -107,92 +203,13 @@ function AdminUsersPage() {
         Manage who can do what across the workspace. Changes apply immediately.
       </p>
 
-      <div className="mt-8 rounded-xl border bg-surface overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-surface-muted/60 text-muted-foreground">
-            <tr className="text-left">
-              <th className="px-4 py-2.5 font-medium">User</th>
-              <th className="px-4 py-2.5 font-medium">Roles</th>
-              <th className="px-4 py-2.5 font-medium w-56">Assign role</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {isLoading && (
-              <tr>
-                <td colSpan={3} className="px-4 py-8 text-center text-muted-foreground">
-                  Loading…
-                </td>
-              </tr>
-            )}
-            {!isLoading && !data?.length && (
-              <tr>
-                <td colSpan={3} className="px-4 py-10 text-center text-muted-foreground">
-                  No users yet.
-                </td>
-              </tr>
-            )}
-            {data?.map((u) => {
-              const available = ALL_ROLES.filter((r) => !u.roles.includes(r));
-              return (
-                <tr key={u.id} className="hover:bg-accent/40 align-top">
-                  <td className="px-4 py-3">
-                    <div className="flex items-center gap-2.5">
-                      <div className="size-8 rounded-full bg-accent text-accent-foreground grid place-items-center font-medium text-xs">
-                        {(u.full_name ?? u.email ?? "?").slice(0, 1).toUpperCase()}
-                      </div>
-                      <div className="min-w-0">
-                        <div className="font-medium truncate">{u.full_name ?? "—"}</div>
-                        <div className="text-xs text-muted-foreground truncate">
-                          {u.email}
-                        </div>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <div className="flex flex-wrap gap-1.5">
-                      {u.roles.length === 0 && (
-                        <span className="text-xs text-muted-foreground">None</span>
-                      )}
-                      {u.roles.map((r) => {
-                        const lastAdminLock = r === "admin" && adminCount <= 1;
-                        return (
-                          <RoleBadge key={r} role={r}>
-                            <button
-                              type="button"
-                              disabled={lastAdminLock || revoke.isPending}
-                              onClick={() =>
-                                setPendingRevoke({
-                                  userId: u.id,
-                                  userLabel: u.full_name ?? u.email ?? "this user",
-                                  role: r,
-                                })
-                              }
-                              title={
-                                lastAdminLock
-                                  ? "Cannot remove the last admin"
-                                  : "Revoke role"
-                              }
-                              className="opacity-70 hover:opacity-100 disabled:opacity-30 disabled:cursor-not-allowed"
-                            >
-                              <X className="size-3" />
-                            </button>
-                          </RoleBadge>
-                        );
-                      })}
-                    </div>
-                  </td>
-                  <td className="px-4 py-3">
-                    <RoleAssigner
-                      available={available}
-                      disabled={assign.isPending}
-                      onAssign={(role) => assign.mutate({ userId: u.id, role })}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="mt-8">
+        <DataTable
+          columns={columns}
+          data={data ?? []}
+          isLoading={isLoading}
+          emptyMessage="No users yet."
+        />
       </div>
 
       <AlertDialog
