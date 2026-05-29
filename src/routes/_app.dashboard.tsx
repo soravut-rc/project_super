@@ -10,9 +10,18 @@ import {
   ResponsiveContainer, Tooltip, XAxis, YAxis,
 } from "recharts";
 import {
-  Briefcase, Wallet, TrendingDown, TrendingUp, AlertTriangle,
+  Briefcase, Wallet, TrendingDown, TrendingUp, AlertTriangle, Sun, Moon,
 } from "lucide-react";
 import { motion } from "framer-motion";
+import { useTheme } from "@/hooks/use-theme";
+import { Button } from "@/components/ui/button";
+
+const CHART_COLORS = {
+  budget: "#6366f1",    // Indigo
+  spent: "#10b981",     // Emerald
+  planned: "#3b82f6",   // Blue
+  unplanned: "#ef4444", // Red
+};
 
 export const Route = createFileRoute("/_app/dashboard")({
   head: () => ({ meta: [{ title: "Executive Dashboard — Atelier PM" }] }),
