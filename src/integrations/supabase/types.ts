@@ -96,6 +96,13 @@ export type Database = {
             foreignKeyName: "project_costs_project_id_fkey"
             columns: ["project_id"]
             isOneToOne: false
+            referencedRelation: "project_summary_view"
+            referencedColumns: ["project_id"]
+          },
+          {
+            foreignKeyName: "project_costs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
             referencedRelation: "projects"
             referencedColumns: ["id"]
           },
@@ -280,6 +287,13 @@ export type Database = {
             foreignKeyName: "tasks_project_id_fkey"
             columns: ["project_id"]
             isOneToOne: false
+            referencedRelation: "project_summary_view"
+            referencedColumns: ["project_id"]
+          },
+          {
+            foreignKeyName: "tasks_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
             referencedRelation: "projects"
             referencedColumns: ["id"]
           },
@@ -308,7 +322,42 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      project_summary_view: {
+        Row: {
+          completed_tasks: number | null
+          cost_variance: number | null
+          project_id: string | null
+          project_name: string | null
+          project_status: Database["public"]["Enums"]["project_status"] | null
+          total_budget: number | null
+          total_spent: number | null
+          total_tasks: number | null
+          total_unplanned_spent: number | null
+        }
+        Insert: {
+          completed_tasks?: never
+          cost_variance?: never
+          project_id?: string | null
+          project_name?: string | null
+          project_status?: Database["public"]["Enums"]["project_status"] | null
+          total_budget?: never
+          total_spent?: never
+          total_tasks?: never
+          total_unplanned_spent?: never
+        }
+        Update: {
+          completed_tasks?: never
+          cost_variance?: never
+          project_id?: string | null
+          project_name?: string | null
+          project_status?: Database["public"]["Enums"]["project_status"] | null
+          total_budget?: never
+          total_spent?: never
+          total_tasks?: never
+          total_unplanned_spent?: never
+        }
+        Relationships: []
+      }
     }
     Functions: {
       has_any_role: {
