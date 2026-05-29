@@ -68,6 +68,9 @@ export function KanbanTaskCard({ task, handleProps, dragging, onClick }: Props) 
 
             <div className="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
               <PriorityBadge priority={task.priority} />
+              <span className="tabular-nums font-medium text-foreground/70">
+                {task.progress ?? 0}%
+              </span>
 
               <div className="flex items-center gap-2">
                 {task.end_date && (

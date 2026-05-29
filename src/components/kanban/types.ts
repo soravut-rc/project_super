@@ -9,6 +9,7 @@ export type KanbanTask = {
   priority: Priority;
   start_date: string | null;
   end_date: string | null;
+  progress: number;
   position: number;
   created_at: string;
   assignee?: string | null;
