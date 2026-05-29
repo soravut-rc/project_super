@@ -73,6 +73,7 @@ function ProjectDetail() {
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const { data: project } = useQuery({
     queryKey: ["project", id],
