@@ -262,3 +262,18 @@ function StatusPill({ status }: { status: string }) {
     </span>
   );
 }
+
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  return (
+    <Button
+      variant="outline"
+      size="icon"
+      onClick={toggle}
+      aria-label="Toggle theme"
+      className="size-9"
+    >
+      {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
+    </Button>
+  );
+}
