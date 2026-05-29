@@ -11,6 +11,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { ALL_PRIORITIES } from "@/lib/status";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
+import { GanttBoard } from "@/components/gantt/GanttBoard";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SubtaskChecklist } from "@/components/subtasks/SubtaskChecklist";
 import {
   Dialog,
@@ -204,11 +206,22 @@ function ProjectDetail() {
       </header>
 
       <div className="mt-8">
-        <KanbanBoard
-          tasks={tasks}
-          onTaskMove={handleTaskMove}
-          onTaskClick={(t) => setSelectedTaskId(t.id)}
-        />
+        <Tabs defaultValue="kanban">
+          <TabsList>
+            <TabsTrigger value="kanban">Kanban</TabsTrigger>
+            <TabsTrigger value="gantt">Timeline</TabsTrigger>
+          </TabsList>
+          <TabsContent value="kanban" className="mt-4">
+            <KanbanBoard
+              tasks={tasks}
+              onTaskMove={handleTaskMove}
+              onTaskClick={(t) => setSelectedTaskId(t.id)}
+            />
+          </TabsContent>
+          <TabsContent value="gantt" className="mt-4">
+            <GanttBoard projectId={id} />
+          </TabsContent>
+        </Tabs>
       </div>
 
       {user && (
