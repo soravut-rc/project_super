@@ -5,8 +5,10 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ArrowLeft, Plus } from "lucide-react";
+import { ArrowLeft, CalendarIcon, Plus } from "lucide-react";
+import { format } from "date-fns";
 
+import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { ALL_PRIORITIES } from "@/lib/status";
@@ -40,6 +42,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
+import { Calendar } from "@/components/ui/calendar";
 
 export const Route = createFileRoute("/_app/projects/$id")({
   head: () => ({ meta: [{ title: "Project — Atelier PM" }] }),
@@ -72,7 +80,7 @@ function ProjectDetail() {
       const { data, error } = await supabase
         .from("tasks")
         .select(
-          "id, project_id, title, description, status, priority, end_date, position, created_at, assignee",
+          "id, project_id, title, description, status, priority, start_date, end_date, position, created_at, assignee",
         )
         .eq("project_id", id)
         .order("status")
@@ -235,6 +243,7 @@ function ProjectDetail() {
 
       <TaskDetailDialog
         task={selectedTask}
+        projectId={id}
         open={!!selectedTask}
         onOpenChange={(o) => !o && setSelectedTaskId(null)}
       />
@@ -242,15 +251,114 @@ function ProjectDetail() {
   );
 }
 
+function toISODate(d: Date) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function TaskDatePicker({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string | null;
+  onChange: (next: string | null) => void;
+}) {
+  const date = value ? new Date(`${value}T00:00:00`) : undefined;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button
+            variant="outline"
+            className={cn(
+              "justify-start text-left font-normal",
+              !date && "text-muted-foreground",
+            )}
+          >
+            <CalendarIcon className="mr-2 size-3.5" />
+            {date ? format(date, "PPP") : <span>Pick a date</span>}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent className="w-auto p-0" align="start">
+          <Calendar
+            mode="single"
+            selected={date}
+            onSelect={(d) => onChange(d ? toISODate(d) : null)}
+            initialFocus
+            className={cn("p-3 pointer-events-auto")}
+          />
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
 function TaskDetailDialog({
   task,
+  projectId,
   open,
   onOpenChange,
 }: {
   task: KanbanTask | null;
+  projectId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const qc = useQueryClient();
+  const tasksKey = ["tasks", projectId] as const;
+  const ganttKey = ["gantt-tasks", projectId] as const;
+
+  const updateDates = useMutation({
+    mutationFn: async (v: {
+      taskId: string;
+      start_date: string | null;
+      end_date: string | null;
+    }) => {
+      const { error } = await supabase
+        .from("tasks")
+        .update({ start_date: v.start_date, end_date: v.end_date })
+        .eq("id", v.taskId);
+      if (error) throw error;
+    },
+    onMutate: async (v) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: tasksKey }),
+        qc.cancelQueries({ queryKey: ganttKey }),
+      ]);
+      const prevTasks = qc.getQueryData<KanbanTask[]>(tasksKey);
+      const prevGantt = qc.getQueryData<any[]>(ganttKey);
+      qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
+        (prev ?? []).map((t) =>
+          t.id === v.taskId
+            ? { ...t, start_date: v.start_date, end_date: v.end_date }
+            : t,
+        ),
+      );
+      qc.setQueryData<any[]>(ganttKey, (prev) =>
+        (prev ?? []).map((t) =>
+          t.id === v.taskId
+            ? { ...t, start_date: v.start_date, end_date: v.end_date }
+            : t,
+        ),
+      );
+      return { prevTasks, prevGantt };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prevTasks) qc.setQueryData(tasksKey, ctx.prevTasks);
+      if (ctx?.prevGantt) qc.setQueryData(ganttKey, ctx.prevGantt);
+      toast.error(e?.message ?? "Could not update dates");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ganttKey });
+    },
+  });
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -264,6 +372,30 @@ function TaskDetailDialog({
                 <DialogDescription>{task.description}</DialogDescription>
               )}
             </DialogHeader>
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <TaskDatePicker
+                label="Start date"
+                value={task.start_date}
+                onChange={(d) =>
+                  updateDates.mutate({
+                    taskId: task.id,
+                    start_date: d,
+                    end_date: task.end_date,
+                  })
+                }
+              />
+              <TaskDatePicker
+                label="End date"
+                value={task.end_date}
+                onChange={(d) =>
+                  updateDates.mutate({
+                    taskId: task.id,
+                    start_date: task.start_date,
+                    end_date: d,
+                  })
+                }
+              />
+            </div>
             <div className="pt-2">
               <SubtaskChecklist taskId={task.id} />
             </div>
