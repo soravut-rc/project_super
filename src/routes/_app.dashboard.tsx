@@ -1,126 +1,237 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/hooks/use-auth";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Badge } from "@/components/ui/badge";
+import { Progress } from "@/components/ui/progress";
+import {
+  Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart,
+  ResponsiveContainer, Tooltip, XAxis, YAxis,
+} from "recharts";
+import {
+  Briefcase, Wallet, TrendingDown, TrendingUp, AlertTriangle,
+} from "lucide-react";
 import { motion } from "framer-motion";
-import { FolderKanban, ListChecks, CheckCircle2, AlertCircle } from "lucide-react";
 
 export const Route = createFileRoute("/_app/dashboard")({
-  head: () => ({ meta: [{ title: "Dashboard — Atelier PM" }] }),
+  head: () => ({ meta: [{ title: "Executive Dashboard — Atelier PM" }] }),
   component: Dashboard,
 });
 
+type ProjectSummary = {
+  project_id: string;
+  project_name: string;
+  project_status: string;
+  total_tasks: number;
+  completed_tasks: number;
+  total_budget: number;
+  total_spent: number;
+  cost_variance: number;
+  total_unplanned_spent: number;
+};
+
+const fmt = (n: number) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n || 0);
+
 function Dashboard() {
-  const { user } = useAuth();
-
-  const { data: projects } = useQuery({
-    queryKey: ["dashboard-projects"],
+  const { data, isLoading } = useQuery({
+    queryKey: ["project-summary-view"],
     queryFn: async () => {
-      const { data, error } = await supabase.from("projects").select("*").order("created_at", { ascending: false });
+      const { data, error } = await (supabase as any)
+        .from("project_summary_view")
+        .select("*");
       if (error) throw error;
-      return data;
+      return (data ?? []) as ProjectSummary[];
     },
   });
 
-  const { data: tasks } = useQuery({
-    queryKey: ["dashboard-tasks", user?.id],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("tasks").select("*, projects(name, code)")
-        .eq("assignee", user!.id).order("end_date", { ascending: true }).limit(8);
-      if (error) throw error;
-      return data;
-    },
-    enabled: !!user,
-  });
+  const rows = data ?? [];
+  const activeCount = rows.filter((r) => r.project_status === "active").length;
+  const totalBudget = rows.reduce((s, r) => s + Number(r.total_budget || 0), 0);
+  const totalSpent = rows.reduce((s, r) => s + Number(r.total_spent || 0), 0);
+  const totalVariance = totalBudget - totalSpent;
+  const totalUnplanned = rows.reduce((s, r) => s + Number(r.total_unplanned_spent || 0), 0);
+  const totalPlanned = Math.max(totalSpent - totalUnplanned, 0);
 
-  const stats = [
-    { label: "Active projects", value: projects?.filter(p => p.status === "active").length ?? 0, icon: FolderKanban, tone: "info" },
-    { label: "Total projects", value: projects?.length ?? 0, icon: FolderKanban, tone: "default" },
-    { label: "My open tasks", value: tasks?.filter(t => t.status !== "completed").length ?? 0, icon: ListChecks, tone: "warning" },
-    { label: "Completed", value: tasks?.filter(t => t.status === "completed").length ?? 0, icon: CheckCircle2, tone: "success" },
+  const barData = rows.slice(0, 12).map((r) => ({
+    name: r.project_name.length > 14 ? r.project_name.slice(0, 12) + "…" : r.project_name,
+    Budget: Number(r.total_budget || 0),
+    Spent: Number(r.total_spent || 0),
+  }));
+
+  const pieData = [
+    { name: "Planned", value: totalPlanned },
+    { name: "Unplanned", value: totalUnplanned },
+  ];
+  const PIE_COLORS = ["hsl(var(--primary))", "hsl(var(--destructive))"];
+
+  const kpis = [
+    { label: "Active Projects", value: activeCount.toString(), icon: Briefcase, tone: "text-foreground" },
+    { label: "Total Budget", value: fmt(totalBudget), icon: Wallet, tone: "text-foreground" },
+    { label: "Total Spent", value: fmt(totalSpent), icon: TrendingUp, tone: "text-foreground" },
+    {
+      label: "Overall Variance",
+      value: fmt(totalVariance),
+      icon: totalVariance < 0 ? AlertTriangle : TrendingDown,
+      tone: totalVariance < 0 ? "text-destructive" : "text-success",
+    },
   ];
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-10">
+    <div className="max-w-7xl mx-auto px-6 py-10">
       <header className="flex items-end justify-between">
         <div>
-          <p className="text-xs text-muted-foreground">Workspace</p>
-          <h1 className="font-serif text-3xl mt-1">Good to see you back</h1>
+          <p className="text-xs uppercase tracking-wider text-muted-foreground">Executive Overview</p>
+          <h1 className="font-serif text-3xl mt-1">Portfolio Dashboard</h1>
         </div>
-        <Link
-          to="/projects"
-          className="text-xs text-muted-foreground hover:text-foreground"
-        >
-          View all projects →
-        </Link>
+        <p className="text-xs text-muted-foreground">{rows.length} projects in view</p>
       </header>
 
+      {/* KPI cards */}
       <motion.div
         initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}
-        className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-3"
+        className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
       >
-        {stats.map((s) => (
-          <div key={s.label} className="rounded-xl border bg-surface p-4">
-            <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs">{s.label}</span>
-              <s.icon className="size-3.5" />
-            </div>
-            <div className="mt-2 font-serif text-3xl text-foreground">{s.value}</div>
-          </div>
+        {kpis.map((k) => (
+          <Card key={k.label} className="bg-surface">
+            <CardContent className="p-5">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs uppercase tracking-wide">{k.label}</span>
+                <k.icon className="size-4" />
+              </div>
+              <div className={`mt-3 font-serif text-3xl tabular-nums ${k.tone}`}>
+                {isLoading ? "—" : k.value}
+              </div>
+            </CardContent>
+          </Card>
         ))}
       </motion.div>
 
-      <section className="mt-10 grid lg:grid-cols-5 gap-6">
-        <div className="lg:col-span-3 rounded-xl border bg-surface">
-          <div className="px-5 py-3 border-b flex items-center justify-between">
-            <h2 className="text-sm font-medium">Recent projects</h2>
-            <Link to="/projects" className="text-xs text-muted-foreground hover:text-foreground">All</Link>
-          </div>
-          <div className="divide-y">
-            {(projects ?? []).slice(0, 6).map((p) => (
-              <Link
-                key={p.id} to="/projects/$id" params={{ id: p.id }}
-                className="flex items-center justify-between px-5 py-3 hover:bg-accent/40"
-              >
-                <div className="min-w-0">
-                  <div className="text-sm font-medium truncate">{p.name}</div>
-                  <div className="text-xs text-muted-foreground">{p.code} · {p.customer ?? "—"}</div>
-                </div>
-                <StatusPill status={p.status} />
-              </Link>
-            ))}
-            {!projects?.length && (
-              <div className="px-5 py-10 text-center text-sm text-muted-foreground">
-                No projects yet — <Link to="/projects" className="text-primary">create your first</Link>.
-              </div>
-            )}
-          </div>
-        </div>
+      {/* Charts */}
+      <section className="mt-8 grid grid-cols-1 lg:grid-cols-5 gap-4">
+        <Card className="lg:col-span-3 bg-surface">
+          <CardHeader>
+            <CardTitle className="text-sm">Budget vs Actual Spent</CardTitle>
+          </CardHeader>
+          <CardContent className="h-[320px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={barData} margin={{ top: 8, right: 8, left: -10, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
+                <XAxis dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={11} />
+                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11}
+                  tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+                <Tooltip
+                  contentStyle={{
+                    background: "hsl(var(--popover))",
+                    border: "1px solid hsl(var(--border))",
+                    borderRadius: 8,
+                    fontSize: 12,
+                  }}
+                  formatter={(v: number) => fmt(v)}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Bar dataKey="Budget" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Spent" fill="hsl(var(--accent-foreground))" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
 
-        <div className="lg:col-span-2 rounded-xl border bg-surface">
-          <div className="px-5 py-3 border-b">
-            <h2 className="text-sm font-medium">My upcoming tasks</h2>
-          </div>
-          <div className="divide-y">
-            {(tasks ?? []).map((t: any) => (
-              <div key={t.id} className="px-5 py-3">
-                <div className="text-sm font-medium truncate">{t.title}</div>
-                <div className="mt-0.5 flex items-center gap-2 text-xs text-muted-foreground">
-                  <span>{t.projects?.code}</span>
-                  {t.end_date && <><span>·</span><span>Due {new Date(t.end_date).toLocaleDateString()}</span></>}
-                </div>
-              </div>
-            ))}
-            {!tasks?.length && (
-              <div className="px-5 py-10 text-center text-sm text-muted-foreground flex flex-col items-center gap-2">
-                <AlertCircle className="size-4" />
-                No tasks assigned to you yet.
-              </div>
-            )}
-          </div>
-        </div>
+        <Card className="lg:col-span-2 bg-surface">
+          <CardHeader>
+            <CardTitle className="text-sm">Planned vs Unplanned Costs</CardTitle>
+          </CardHeader>
+          <CardContent className="h-[320px]">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Tooltip
+                  contentStyle={{
+                    background: "hsl(var(--popover))",
+                    border: "1px solid hsl(var(--border))",
+                    borderRadius: 8,
+                    fontSize: 12,
+                  }}
+                  formatter={(v: number) => fmt(v)}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={60} outerRadius={100} paddingAngle={2}>
+                  {pieData.map((_, i) => (
+                    <Cell key={i} fill={PIE_COLORS[i]} stroke="hsl(var(--background))" strokeWidth={2} />
+                  ))}
+                </Pie>
+              </PieChart>
+            </ResponsiveContainer>
+          </CardContent>
+        </Card>
       </section>
+
+      {/* Project Health Grid */}
+      <Card className="mt-8 bg-surface">
+        <CardHeader>
+          <CardTitle className="text-sm">Project Health</CardTitle>
+        </CardHeader>
+        <CardContent className="p-0">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Project</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="w-[220px]">Task Progress</TableHead>
+                <TableHead className="text-right">Budget</TableHead>
+                <TableHead className="text-right">Spent</TableHead>
+                <TableHead className="text-right">Variance</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((r) => {
+                const overrun = Number(r.total_spent) > Number(r.total_budget);
+                const variance = Number(r.total_budget) - Number(r.total_spent);
+                const pct = r.total_tasks > 0
+                  ? Math.round((Number(r.completed_tasks) / Number(r.total_tasks)) * 100)
+                  : 0;
+                return (
+                  <TableRow key={r.project_id}>
+                    <TableCell className="font-medium">
+                      <div className="flex items-center gap-2">
+                        {r.project_name}
+                        {overrun && (
+                          <Badge variant="destructive" className="text-[10px]">Cost Overrun</Badge>
+                        )}
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <StatusPill status={r.project_status} />
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <Progress value={pct} className="h-1.5 flex-1" />
+                        <span className="text-xs text-muted-foreground tabular-nums w-20 text-right">
+                          {r.completed_tasks}/{r.total_tasks} · {pct}%
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">{fmt(Number(r.total_budget))}</TableCell>
+                    <TableCell className={`text-right tabular-nums ${overrun ? "text-destructive font-medium" : ""}`}>
+                      {fmt(Number(r.total_spent))}
+                    </TableCell>
+                    <TableCell className={`text-right tabular-nums font-medium ${variance < 0 ? "text-destructive" : "text-success"}`}>
+                      {fmt(variance)}
+                    </TableCell>
+                  </TableRow>
+                );
+              })}
+              {!isLoading && rows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-10">
+                    No projects to summarize yet.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </CardContent>
+      </Card>
     </div>
   );
 }
@@ -135,7 +246,7 @@ function StatusPill({ status }: { status: string }) {
   };
   return (
     <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium capitalize ${map[status] ?? ""}`}>
-      {status.replace("_", " ")}
+      {status?.replace("_", " ")}
     </span>
   );
 }
