@@ -820,7 +820,7 @@ function EditCostDialog({
   const isParent = row ? !row.parent_id : true;
 
   const form = useForm<any>({
-    resolver: zodResolver(isParent ? editParentSchema : editChildSchema),
+    resolver: zodResolver((isParent ? editParentSchema : editChildSchema) as any),
     values: row
       ? isParent
         ? {
