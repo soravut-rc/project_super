@@ -43,42 +43,55 @@ export type Database = {
       }
       project_costs: {
         Row: {
-          actual_amount: number | null
-          budget_amount: number | null
+          actual_cost: number | null
           category: Database["public"]["Enums"]["cost_category"]
           created_at: string | null
           created_by: string | null
-          description: string | null
-          expense_date: string | null
+          estimate_cost: number | null
           id: string
+          is_unplanned: boolean | null
+          item_description: string
+          parent_id: string | null
           project_id: string
+          remarks: string | null
           updated_at: string | null
         }
         Insert: {
-          actual_amount?: number | null
-          budget_amount?: number | null
+          actual_cost?: number | null
           category: Database["public"]["Enums"]["cost_category"]
           created_at?: string | null
           created_by?: string | null
-          description?: string | null
-          expense_date?: string | null
+          estimate_cost?: number | null
           id?: string
+          is_unplanned?: boolean | null
+          item_description: string
+          parent_id?: string | null
           project_id: string
+          remarks?: string | null
           updated_at?: string | null
         }
         Update: {
-          actual_amount?: number | null
-          budget_amount?: number | null
+          actual_cost?: number | null
           category?: Database["public"]["Enums"]["cost_category"]
           created_at?: string | null
           created_by?: string | null
-          description?: string | null
-          expense_date?: string | null
+          estimate_cost?: number | null
           id?: string
+          is_unplanned?: boolean | null
+          item_description?: string
+          parent_id?: string | null
           project_id?: string
+          remarks?: string | null
           updated_at?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "project_costs_parent_id_fkey"
+            columns: ["parent_id"]
+            isOneToOne: false
+            referencedRelation: "project_costs"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "project_costs_project_id_fkey"
             columns: ["project_id"]

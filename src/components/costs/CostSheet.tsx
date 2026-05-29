@@ -1,0 +1,650 @@
+import { Fragment, useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { ChevronDown, ChevronRight, Plus } from "lucide-react";
+
+import { cn } from "@/lib/utils";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Table,
+  TableHeader,
+  TableBody,
+  TableHead,
+  TableRow,
+  TableCell,
+} from "@/components/ui/table";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+type CostCategory =
+  | "Labor"
+  | "Material"
+  | "Outsource"
+  | "Travel"
+  | "Miscellaneous";
+
+const CATEGORIES: CostCategory[] = [
+  "Labor",
+  "Material",
+  "Outsource",
+  "Travel",
+  "Miscellaneous",
+];
+
+type CostRow = {
+  id: string;
+  project_id: string;
+  parent_id: string | null;
+  category: CostCategory;
+  item_description: string;
+  estimate_cost: number | null;
+  actual_cost: number | null;
+  is_unplanned: boolean | null;
+  remarks: string | null;
+  created_at: string | null;
+};
+
+const currency = (n: number) =>
+  n.toLocaleString(undefined, { style: "currency", currency: "USD" });
+
+export function CostSheet({ projectId }: { projectId: string }) {
+  const { user } = useAuth();
+  const qc = useQueryClient();
+  const key = ["project-costs", projectId] as const;
+
+  const { data: rows = [], isLoading } = useQuery<CostRow[]>({
+    queryKey: key,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("project_costs")
+        .select(
+          "id, project_id, parent_id, category, item_description, estimate_cost, actual_cost, is_unplanned, remarks, created_at",
+        )
+        .eq("project_id", projectId)
+        .order("created_at", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as CostRow[];
+    },
+  });
+
+  const { parents, childrenByParent } = useMemo(() => {
+    const parents = rows.filter((r) => !r.parent_id);
+    const childrenByParent: Record<string, CostRow[]> = {};
+    for (const r of rows) {
+      if (r.parent_id) {
+        (childrenByParent[r.parent_id] ??= []).push(r);
+      }
+    }
+    return { parents, childrenByParent };
+  }, [rows]);
+
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [addParentOpen, setAddParentOpen] = useState(false);
+  const [addChildFor, setAddChildFor] = useState<CostRow | null>(null);
+
+  const toggle = (id: string) =>
+    setExpanded((p) => ({ ...p, [id]: !(p[id] ?? true) }));
+  const isOpen = (id: string) => expanded[id] ?? true;
+
+  // ---- Mutations (optimistic) ----
+  const addParent = useMutation({
+    mutationFn: async (v: {
+      category: CostCategory;
+      item_description: string;
+      estimate_cost: number;
+    }) => {
+      const { error } = await supabase.from("project_costs").insert({
+        project_id: projectId,
+        parent_id: null,
+        category: v.category,
+        item_description: v.item_description,
+        estimate_cost: v.estimate_cost,
+        actual_cost: 0,
+        is_unplanned: false,
+        created_by: user?.id ?? null,
+      });
+      if (error) throw error;
+    },
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<CostRow[]>(key);
+      const optimistic: CostRow = {
+        id: `tmp-${crypto.randomUUID()}`,
+        project_id: projectId,
+        parent_id: null,
+        category: v.category,
+        item_description: v.item_description,
+        estimate_cost: v.estimate_cost,
+        actual_cost: 0,
+        is_unplanned: false,
+        remarks: null,
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<CostRow[]>(key, [...(prev ?? []), optimistic]);
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(key, ctx.prev);
+      toast.error(e?.message ?? "Failed to add category");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
+
+  const addChild = useMutation({
+    mutationFn: async (v: {
+      parent: CostRow;
+      item_description: string;
+      actual_cost: number;
+      is_unplanned: boolean;
+      remarks: string | null;
+    }) => {
+      const { error } = await supabase.from("project_costs").insert({
+        project_id: projectId,
+        parent_id: v.parent.id,
+        category: v.parent.category,
+        item_description: v.item_description,
+        estimate_cost: 0,
+        actual_cost: v.actual_cost,
+        is_unplanned: v.is_unplanned,
+        remarks: v.remarks,
+        created_by: user?.id ?? null,
+      });
+      if (error) throw error;
+    },
+    onMutate: async (v) => {
+      await qc.cancelQueries({ queryKey: key });
+      const prev = qc.getQueryData<CostRow[]>(key);
+      const optimistic: CostRow = {
+        id: `tmp-${crypto.randomUUID()}`,
+        project_id: projectId,
+        parent_id: v.parent.id,
+        category: v.parent.category,
+        item_description: v.item_description,
+        estimate_cost: 0,
+        actual_cost: v.actual_cost,
+        is_unplanned: v.is_unplanned,
+        remarks: v.remarks,
+        created_at: new Date().toISOString(),
+      };
+      qc.setQueryData<CostRow[]>(key, [...(prev ?? []), optimistic]);
+      setExpanded((p) => ({ ...p, [v.parent.id]: true }));
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(key, ctx.prev);
+      toast.error(e?.message ?? "Failed to add sub-item");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: key }),
+  });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <div>
+          <h2 className="font-serif text-lg">Cost Sheet</h2>
+          <p className="text-xs text-muted-foreground">
+            Cost breakdown structure (CBS) — parent categories aggregate child
+            actuals.
+          </p>
+        </div>
+        <Button size="sm" onClick={() => setAddParentOpen(true)}>
+          <Plus className="size-3.5" /> Add Cost Category
+        </Button>
+      </div>
+
+      <div className="rounded-xl border bg-card shadow-[var(--shadow-card)]">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-[28%]">Category / Description</TableHead>
+              <TableHead className="w-[12%]">Type</TableHead>
+              <TableHead className="text-right">Estimate</TableHead>
+              <TableHead className="text-right">Actual</TableHead>
+              <TableHead className="text-right">Variance</TableHead>
+              <TableHead>Remarks</TableHead>
+              <TableHead className="w-[60px]" />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {isLoading && (
+              <TableRow>
+                <TableCell colSpan={7} className="text-center text-muted-foreground py-8">
+                  Loading…
+                </TableCell>
+              </TableRow>
+            )}
+            {!isLoading && parents.length === 0 && (
+              <TableRow>
+                <TableCell colSpan={7} className="text-center text-muted-foreground py-10">
+                  No cost categories yet.
+                </TableCell>
+              </TableRow>
+            )}
+            {parents.map((p) => {
+              const kids = childrenByParent[p.id] ?? [];
+              const aggActual = kids.reduce(
+                (s, c) => s + (Number(c.actual_cost) || 0),
+                0,
+              );
+              const estimate = Number(p.estimate_cost) || 0;
+              const variance = estimate - aggActual;
+              const open = isOpen(p.id) && kids.length > 0;
+
+              return (
+                <Fragment key={p.id}>
+                  <TableRow className="bg-muted/40 hover:bg-muted/60 font-medium">
+                    <TableCell>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => kids.length && toggle(p.id)}
+                          className={cn(
+                            "inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground",
+                            !kids.length && "opacity-30 cursor-default",
+                          )}
+                          aria-label={open ? "Collapse" : "Expand"}
+                        >
+                          {open ? (
+                            <ChevronDown className="size-4" />
+                          ) : (
+                            <ChevronRight className="size-4" />
+                          )}
+                        </button>
+                        <span>{p.item_description}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant="secondary">{p.category}</Badge>
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {currency(estimate)}
+                    </TableCell>
+                    <TableCell className="text-right tabular-nums">
+                      {currency(aggActual)}
+                    </TableCell>
+                    <TableCell
+                      className={cn(
+                        "text-right tabular-nums font-medium",
+                        variance < 0
+                          ? "text-destructive"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {currency(variance)}
+                    </TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {p.remarks ?? "—"}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="size-7"
+                        onClick={() => setAddChildFor(p)}
+                        title="Add sub-item"
+                      >
+                        <Plus className="size-3.5" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+
+                  {open &&
+                    kids.map((c) => {
+                      const cEst = Number(c.estimate_cost) || 0;
+                      const cAct = Number(c.actual_cost) || 0;
+                      const cVar = cEst - cAct;
+                      return (
+                        <TableRow key={c.id}>
+                          <TableCell>
+                            <div className="flex items-center gap-2 pl-8">
+                              <span className="text-sm">
+                                {c.item_description}
+                              </span>
+                              {c.is_unplanned && (
+                                <Badge className="bg-destructive/15 text-destructive ring-1 ring-inset ring-destructive/30 hover:bg-destructive/15">
+                                  Unplanned
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-muted-foreground text-xs">
+                            {c.category}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums text-muted-foreground">
+                            {cEst ? currency(cEst) : "—"}
+                          </TableCell>
+                          <TableCell className="text-right tabular-nums">
+                            {currency(cAct)}
+                          </TableCell>
+                          <TableCell
+                            className={cn(
+                              "text-right tabular-nums",
+                              cEst > 0 && cVar < 0 && "text-destructive",
+                              cEst === 0 && "text-muted-foreground",
+                            )}
+                          >
+                            {cEst ? currency(cVar) : "—"}
+                          </TableCell>
+                          <TableCell className="text-muted-foreground text-xs">
+                            {c.remarks ?? "—"}
+                          </TableCell>
+                          <TableCell />
+                        </TableRow>
+                      );
+                    })}
+                </Fragment>
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+
+      <AddParentDialog
+        open={addParentOpen}
+        onOpenChange={setAddParentOpen}
+        onSubmit={(v) => addParent.mutate(v)}
+      />
+      <AddChildDialog
+        parent={addChildFor}
+        onOpenChange={(o) => !o && setAddChildFor(null)}
+        onSubmit={(v) => addChild.mutate(v)}
+      />
+    </div>
+  );
+}
+
+// ---------------- Add Parent Dialog ----------------
+const parentSchema = z.object({
+  category: z.enum([
+    "Labor",
+    "Material",
+    "Outsource",
+    "Travel",
+    "Miscellaneous",
+  ]),
+  item_description: z.string().trim().min(1, "Required").max(200),
+  estimate_cost: z.coerce.number().min(0),
+});
+type ParentForm = z.infer<typeof parentSchema>;
+
+function AddParentDialog({
+  open,
+  onOpenChange,
+  onSubmit,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  onSubmit: (v: ParentForm) => void;
+}) {
+  const form = useForm<ParentForm>({
+    resolver: zodResolver(parentSchema),
+    defaultValues: {
+      category: "Labor",
+      item_description: "",
+      estimate_cost: 0,
+    },
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        onOpenChange(o);
+        if (!o) form.reset();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="font-serif text-xl">
+            New cost category
+          </DialogTitle>
+          <DialogDescription>
+            A parent item groups related sub-items.
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit((v) => {
+              onSubmit(v);
+              onOpenChange(false);
+              form.reset();
+            })}
+            className="space-y-4"
+          >
+            <FormField
+              control={form.control}
+              name="category"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Category</FormLabel>
+                  <Select value={field.value} onValueChange={field.onChange}>
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      {CATEGORIES.map((c) => (
+                        <SelectItem key={c} value={c}>
+                          {c}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="item_description"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Description</FormLabel>
+                  <FormControl>
+                    <Input placeholder="e.g. Engineering Labor" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="estimate_cost"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Estimate cost</FormLabel>
+                  <FormControl>
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      {...field}
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">Add category</Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+// ---------------- Add Child Dialog ----------------
+const childSchema = z.object({
+  item_description: z.string().trim().min(1, "Required").max(200),
+  actual_cost: z.coerce.number().min(0),
+  is_unplanned: z.boolean(),
+  remarks: z.string().trim().max(500).optional().or(z.literal("")),
+});
+type ChildForm = z.infer<typeof childSchema>;
+
+function AddChildDialog({
+  parent,
+  onOpenChange,
+  onSubmit,
+}: {
+  parent: CostRow | null;
+  onOpenChange: (o: boolean) => void;
+  onSubmit: (v: {
+    parent: CostRow;
+    item_description: string;
+    actual_cost: number;
+    is_unplanned: boolean;
+    remarks: string | null;
+  }) => void;
+}) {
+  const form = useForm<ChildForm>({
+    resolver: zodResolver(childSchema),
+    defaultValues: {
+      item_description: "",
+      actual_cost: 0,
+      is_unplanned: false,
+      remarks: "",
+    },
+  });
+
+  return (
+    <Dialog
+      open={!!parent}
+      onOpenChange={(o) => {
+        onOpenChange(o);
+        if (!o) form.reset();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="font-serif text-xl">Add sub-item</DialogTitle>
+          <DialogDescription>
+            Under <span className="font-medium">{parent?.item_description}</span>
+          </DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit((v) => {
+              if (!parent) return;
+              onSubmit({
+                parent,
+                item_description: v.item_description,
+                actual_cost: v.actual_cost,
+                is_unplanned: v.is_unplanned,
+                remarks: v.remarks ? v.remarks : null,
+              });
+              onOpenChange(false);
+              form.reset();
+            })}
+            className="space-y-4"
+          >
+            <FormField
+              control={form.control}
+              name="item_description"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Description</FormLabel>
+                  <FormControl>
+                    <Input placeholder="What was spent on?" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="actual_cost"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Actual cost</FormLabel>
+                  <FormControl>
+                    <Input type="number" min="0" step="0.01" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="is_unplanned"
+              render={({ field }) => (
+                <FormItem className="flex items-center gap-2 space-y-0">
+                  <FormControl>
+                    <Checkbox
+                      checked={field.value}
+                      onCheckedChange={(c) => field.onChange(!!c)}
+                    />
+                  </FormControl>
+                  <FormLabel className="!mt-0">Is unplanned?</FormLabel>
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="remarks"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Remarks</FormLabel>
+                  <FormControl>
+                    <Textarea rows={2} {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit">Add sub-item</Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
+  );
+}

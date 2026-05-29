@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { ALL_PRIORITIES } from "@/lib/status";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
 import { GanttBoard } from "@/components/gantt/GanttBoard";
+import { CostSheet } from "@/components/costs/CostSheet";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SubtaskChecklist } from "@/components/subtasks/SubtaskChecklist";
 import {
@@ -219,6 +220,7 @@ function ProjectDetail() {
           <TabsList>
             <TabsTrigger value="kanban">Kanban</TabsTrigger>
             <TabsTrigger value="gantt">Timeline</TabsTrigger>
+            <TabsTrigger value="costs">Cost Sheet</TabsTrigger>
           </TabsList>
           <TabsContent value="kanban" className="mt-4">
             <KanbanBoard
@@ -229,6 +231,9 @@ function ProjectDetail() {
           </TabsContent>
           <TabsContent value="gantt" className="mt-4">
             <GanttBoard projectId={id} />
+          </TabsContent>
+          <TabsContent value="costs" className="mt-4">
+            <CostSheet projectId={id} />
           </TabsContent>
         </Tabs>
       </div>
