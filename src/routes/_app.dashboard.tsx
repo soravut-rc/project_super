@@ -170,9 +170,8 @@ function Dashboard() {
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={60} outerRadius={100} paddingAngle={2}>
-                  {pieData.map((_, i) => (
-                    <Cell key={i} fill={PIE_COLORS[i]} stroke="hsl(var(--background))" strokeWidth={2} />
-                  ))}
+                  <Cell key="cell-planned" fill="#3b82f6" stroke="#0f172a" strokeWidth={2} />
+                  <Cell key="cell-unplanned" fill="#ef4444" stroke="#0f172a" strokeWidth={2} />
                 </Pie>
               </PieChart>
             </ResponsiveContainer>
