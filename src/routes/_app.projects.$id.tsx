@@ -11,6 +11,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { ALL_PRIORITIES } from "@/lib/status";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
+import { GanttBoard } from "@/components/gantt/GanttBoard";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SubtaskChecklist } from "@/components/subtasks/SubtaskChecklist";
 import {
   Dialog,
