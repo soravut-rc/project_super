@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import type { ColumnDef } from "@tanstack/react-table";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import {
@@ -8,12 +9,22 @@ import {
   type TaskStatus,
   type Priority,
 } from "@/lib/status";
-
+import { DataTable } from "@/components/data-table";
 
 export const Route = createFileRoute("/_app/tasks")({
   head: () => ({ meta: [{ title: "My Tasks — Atelier PM" }] }),
   component: MyTasks,
 });
+
+type TaskRow = {
+  id: string;
+  project_id: string;
+  title: string;
+  status: TaskStatus;
+  priority: Priority;
+  end_date: string | null;
+  projects: { name: string; code: string } | null;
+};
 
 function MyTasks() {
   const { user } = useAuth();
@@ -21,10 +32,12 @@ function MyTasks() {
     queryKey: ["my-tasks", user?.id],
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("tasks").select("*, projects(name, code)")
-        .eq("assignee", user!.id).order("end_date", { ascending: true });
+        .from("tasks")
+        .select("id, project_id, title, status, priority, end_date, projects(name, code)")
+        .eq("assignee", user!.id)
+        .order("end_date", { ascending: true });
       if (error) throw error;
-      return data;
+      return data as unknown as TaskRow[];
     },
     enabled: !!user,
   });
@@ -34,41 +47,67 @@ function MyTasks() {
       <p className="text-xs text-muted-foreground">Assigned to you</p>
       <h1 className="font-serif text-3xl mt-1">My tasks</h1>
 
-      <div className="mt-8 rounded-xl border bg-surface overflow-hidden">
-        <table className="w-full text-sm">
-          <thead className="bg-surface-muted/60 text-muted-foreground">
-            <tr className="text-left">
-              <th className="px-4 py-2.5 font-medium">Task</th>
-              <th className="px-4 py-2.5 font-medium">Project</th>
-              <th className="px-4 py-2.5 font-medium">Status</th>
-              <th className="px-4 py-2.5 font-medium">Priority</th>
-              <th className="px-4 py-2.5 font-medium">Due</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y">
-            {isLoading && <tr><td colSpan={5} className="px-4 py-8 text-center text-muted-foreground">Loading…</td></tr>}
-            {!isLoading && !tasks?.length && (
-              <tr><td colSpan={5} className="px-4 py-10 text-center text-muted-foreground">No tasks assigned yet.</td></tr>
-            )}
-            {tasks?.map((t: any) => (
-              <tr key={t.id} className="hover:bg-accent/40">
-                <td className="px-4 py-3 font-medium">{t.title}</td>
-                <td className="px-4 py-3 text-muted-foreground">
-                  <Link to="/projects/$id" params={{ id: t.project_id }} className="hover:underline">
-                    {t.projects?.code} · {t.projects?.name}
-                  </Link>
-                </td>
-                <td className="px-4 py-3"><TaskStatusBadge status={t.status as TaskStatus} /></td>
-                <td className="px-4 py-3"><PriorityBadge priority={t.priority as Priority} /></td>
-
-                <td className="px-4 py-3 text-xs text-muted-foreground">
-                  {t.end_date ? new Date(t.end_date).toLocaleDateString() : "—"}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div className="mt-8">
+        <DataTable
+          columns={taskColumns}
+          data={tasks ?? []}
+          isLoading={isLoading}
+          emptyMessage="No tasks assigned yet."
+          pageSize={10}
+        />
       </div>
     </div>
   );
 }
+
+const taskColumns: ColumnDef<TaskRow>[] = [
+  {
+    accessorKey: "title",
+    header: "Task",
+    cell: ({ row }) => <span className="font-medium">{row.original.title}</span>,
+  },
+  {
+    id: "project",
+    header: "Project",
+    accessorFn: (r) => `${r.projects?.code ?? ""} ${r.projects?.name ?? ""}`,
+    cell: ({ row }) => (
+      <Link
+        to="/projects/$id"
+        params={{ id: row.original.project_id }}
+        className="text-muted-foreground hover:underline"
+      >
+        {row.original.projects?.code} · {row.original.projects?.name}
+      </Link>
+    ),
+  },
+  {
+    accessorKey: "status",
+    header: "Status",
+    cell: ({ row }) => <TaskStatusBadge status={row.original.status} />,
+  },
+  {
+    accessorKey: "priority",
+    header: "Priority",
+    cell: ({ row }) => <PriorityBadge priority={row.original.priority} />,
+    sortingFn: (a, b) => {
+      const order: Record<Priority, number> = { low: 0, medium: 1, high: 2, critical: 3 };
+      return order[a.original.priority] - order[b.original.priority];
+    },
+  },
+  {
+    accessorKey: "end_date",
+    header: "Due",
+    cell: ({ row }) => (
+      <span className="text-xs text-muted-foreground">
+        {row.original.end_date
+          ? new Date(row.original.end_date).toLocaleDateString()
+          : "—"}
+      </span>
+    ),
+    sortingFn: (a, b) => {
+      const av = a.original.end_date ? new Date(a.original.end_date).getTime() : Infinity;
+      const bv = b.original.end_date ? new Date(b.original.end_date).getTime() : Infinity;
+      return av - bv;
+    },
+  },
+];
