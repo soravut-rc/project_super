@@ -72,7 +72,7 @@ function ProjectDetail() {
       const { data, error } = await supabase
         .from("tasks")
         .select(
-          "id, project_id, title, description, status, priority, end_date, position, created_at, assignee",
+          "id, project_id, title, description, status, priority, start_date, end_date, position, created_at, assignee",
         )
         .eq("project_id", id)
         .order("status")
