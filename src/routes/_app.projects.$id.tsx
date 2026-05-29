@@ -414,6 +414,20 @@ function TaskDetailDialog({
     },
   });
 
+  const deleteTask = useMutation({
+    mutationFn: async (taskId: string) => {
+      const { error } = await supabase.from("tasks").delete().eq("id", taskId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Task deleted");
+      onOpenChange(false);
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ganttKey });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Could not delete task"),
+  });
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
