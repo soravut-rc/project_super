@@ -792,3 +792,206 @@ function AddChildDialog({
     </Dialog>
   );
 }
+
+// ---------------- Edit Cost Dialog ----------------
+const editParentSchema = z.object({
+  kind: z.literal("parent"),
+  category: z.enum(["Labor", "Material", "Outsource", "Travel", "Miscellaneous"]),
+  item_description: z.string().trim().min(1, "Required").max(200),
+  estimate_cost: z.coerce.number().min(0),
+});
+const editChildSchema = z.object({
+  kind: z.literal("child"),
+  item_description: z.string().trim().min(1, "Required").max(200),
+  actual_cost: z.coerce.number().min(0),
+  is_unplanned: z.boolean(),
+  remarks: z.string().trim().max(500).optional().or(z.literal("")),
+});
+
+function EditCostDialog({
+  row,
+  onOpenChange,
+  onSubmit,
+}: {
+  row: CostRow | null;
+  onOpenChange: (o: boolean) => void;
+  onSubmit: (patch: Partial<CostRow>) => void;
+}) {
+  const isParent = row ? !row.parent_id : true;
+
+  const form = useForm<any>({
+    resolver: zodResolver(isParent ? editParentSchema : editChildSchema),
+    values: row
+      ? isParent
+        ? {
+            kind: "parent",
+            category: row.category,
+            item_description: row.item_description,
+            estimate_cost: Number(row.estimate_cost) || 0,
+          }
+        : {
+            kind: "child",
+            item_description: row.item_description,
+            actual_cost: Number(row.actual_cost) || 0,
+            is_unplanned: !!row.is_unplanned,
+            remarks: row.remarks ?? "",
+          }
+      : undefined,
+  });
+
+  return (
+    <Dialog open={!!row} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="font-serif text-xl">
+            Edit {isParent ? "category" : "sub-item"}
+          </DialogTitle>
+          <DialogDescription>
+            Update the details for this cost row.
+          </DialogDescription>
+        </DialogHeader>
+        {row && (
+          <Form {...form}>
+            <form
+              onSubmit={form.handleSubmit((v: any) => {
+                const patch: Partial<CostRow> = isParent
+                  ? {
+                      category: v.category,
+                      item_description: v.item_description,
+                      estimate_cost: v.estimate_cost,
+                    }
+                  : {
+                      item_description: v.item_description,
+                      actual_cost: v.actual_cost,
+                      is_unplanned: v.is_unplanned,
+                      remarks: v.remarks ? v.remarks : null,
+                    };
+                onSubmit(patch);
+                onOpenChange(false);
+              })}
+              className="space-y-4"
+            >
+              {isParent ? (
+                <>
+                  <FormField
+                    control={form.control}
+                    name="category"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Category</FormLabel>
+                        <Select value={field.value} onValueChange={field.onChange}>
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            {CATEGORIES.map((c) => (
+                              <SelectItem key={c} value={c}>
+                                {c}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="item_description"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Description</FormLabel>
+                        <FormControl>
+                          <Input {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="estimate_cost"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Estimate cost</FormLabel>
+                        <FormControl>
+                          <Input type="number" min="0" step="0.01" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </>
+              ) : (
+                <>
+                  <FormField
+                    control={form.control}
+                    name="item_description"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Description</FormLabel>
+                        <FormControl>
+                          <Input {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="actual_cost"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Actual cost</FormLabel>
+                        <FormControl>
+                          <Input type="number" min="0" step="0.01" {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="is_unplanned"
+                    render={({ field }) => (
+                      <FormItem className="flex items-center gap-2 space-y-0">
+                        <FormControl>
+                          <Checkbox
+                            checked={field.value}
+                            onCheckedChange={(c) => field.onChange(!!c)}
+                          />
+                        </FormControl>
+                        <FormLabel className="!mt-0">Is unplanned?</FormLabel>
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={form.control}
+                    name="remarks"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Remarks</FormLabel>
+                        <FormControl>
+                          <Textarea rows={2} {...field} />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                </>
+              )}
+              <DialogFooter>
+                <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
+                  Cancel
+                </Button>
+                <Button type="submit">Save changes</Button>
+              </DialogFooter>
+            </form>
+          </Form>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
