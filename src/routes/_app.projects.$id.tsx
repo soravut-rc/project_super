@@ -87,21 +87,35 @@ function ProjectDetail() {
         .eq("id", v.taskId);
       if (error) throw error;
     },
-    onError: (e: any) => {
-      toast.error(e.message ?? "Could not move task");
-      qc.invalidateQueries({ queryKey: ["tasks", id] });
+    onMutate: async (v: TaskMove) => {
+      // Cancel outgoing refetches so they don't overwrite our optimistic write
+      await qc.cancelQueries({ queryKey: ["tasks", id] });
+
+      // Snapshot current cache for rollback
+      const previous = qc.getQueryData<KanbanTask[]>(["tasks", id]);
+
+      // Optimistically patch the moved task — covers both reorder + cross-column
+      qc.setQueryData<KanbanTask[]>(["tasks", id], (prev) =>
+        (prev ?? []).map((t) =>
+          t.id === v.taskId
+            ? { ...t, status: v.status, position: v.position }
+            : t,
+        ),
+      );
+
+      return { previous };
     },
+    onError: (e: any, _v, ctx) => {
+      // Rollback on network error or RLS denial
+      if (ctx?.previous) {
+        qc.setQueryData(["tasks", id], ctx.previous);
+      }
+      toast.error(e?.message ?? "Could not move task");
+    },
+    // Success settles silently — cache already reflects the truth
   });
 
   function handleTaskMove(move: TaskMove) {
-    // Optimistic cache update
-    qc.setQueryData<KanbanTask[]>(["tasks", id], (prev) =>
-      (prev ?? []).map((t) =>
-        t.id === move.taskId
-          ? { ...t, status: move.status, position: move.position }
-          : t,
-      ),
-    );
     persist.mutate(move);
   }
 
