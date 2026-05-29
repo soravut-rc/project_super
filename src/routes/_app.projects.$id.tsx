@@ -300,13 +300,65 @@ function TaskDatePicker({
 
 function TaskDetailDialog({
   task,
+  projectId,
   open,
   onOpenChange,
 }: {
   task: KanbanTask | null;
+  projectId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  const qc = useQueryClient();
+  const tasksKey = ["tasks", projectId] as const;
+  const ganttKey = ["gantt-tasks", projectId] as const;
+
+  const updateDates = useMutation({
+    mutationFn: async (v: {
+      taskId: string;
+      start_date: string | null;
+      end_date: string | null;
+    }) => {
+      const { error } = await supabase
+        .from("tasks")
+        .update({ start_date: v.start_date, end_date: v.end_date })
+        .eq("id", v.taskId);
+      if (error) throw error;
+    },
+    onMutate: async (v) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: tasksKey }),
+        qc.cancelQueries({ queryKey: ganttKey }),
+      ]);
+      const prevTasks = qc.getQueryData<KanbanTask[]>(tasksKey);
+      const prevGantt = qc.getQueryData<any[]>(ganttKey);
+      qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
+        (prev ?? []).map((t) =>
+          t.id === v.taskId
+            ? { ...t, start_date: v.start_date, end_date: v.end_date }
+            : t,
+        ),
+      );
+      qc.setQueryData<any[]>(ganttKey, (prev) =>
+        (prev ?? []).map((t) =>
+          t.id === v.taskId
+            ? { ...t, start_date: v.start_date, end_date: v.end_date }
+            : t,
+        ),
+      );
+      return { prevTasks, prevGantt };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prevTasks) qc.setQueryData(tasksKey, ctx.prevTasks);
+      if (ctx?.prevGantt) qc.setQueryData(ganttKey, ctx.prevGantt);
+      toast.error(e?.message ?? "Could not update dates");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ganttKey });
+    },
+  });
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
@@ -320,6 +372,30 @@ function TaskDetailDialog({
                 <DialogDescription>{task.description}</DialogDescription>
               )}
             </DialogHeader>
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <TaskDatePicker
+                label="Start date"
+                value={task.start_date}
+                onChange={(d) =>
+                  updateDates.mutate({
+                    taskId: task.id,
+                    start_date: d,
+                    end_date: task.end_date,
+                  })
+                }
+              />
+              <TaskDatePicker
+                label="End date"
+                value={task.end_date}
+                onChange={(d) =>
+                  updateDates.mutate({
+                    taskId: task.id,
+                    start_date: task.start_date,
+                    end_date: d,
+                  })
+                }
+              />
+            </div>
             <div className="pt-2">
               <SubtaskChecklist taskId={task.id} />
             </div>
