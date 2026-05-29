@@ -1,14 +1,16 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { Plus } from "lucide-react";
+import type { ColumnDef } from "@tanstack/react-table";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { StatusBadge, type ProjectStatus } from "@/lib/status";
+import { DataTable } from "@/components/data-table";
 import {
   Dialog,
   DialogContent,
@@ -27,6 +29,16 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+
+type ProjectRow = {
+  id: string;
+  code: string;
+  name: string;
+  customer: string | null;
+  status: ProjectStatus;
+  contract_value: number | null;
+};
+
 
 export const Route = createFileRoute("/_app/projects/")({
   head: () => ({ meta: [{ title: "Projects — Atelier PM" }] }),
