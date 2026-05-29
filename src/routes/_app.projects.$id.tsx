@@ -1,22 +1,59 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
+import { motion, AnimatePresence } from "framer-motion";
+import { ArrowLeft, Plus } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { motion, AnimatePresence } from "framer-motion";
-import { ArrowLeft, Plus, X } from "lucide-react";
+import {
+  TaskStatusBadge,
+  PriorityBadge,
+  ALL_PRIORITIES,
+  type TaskStatus,
+  type Priority,
+} from "@/lib/status";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export const Route = createFileRoute("/_app/projects/$id")({
   head: () => ({ meta: [{ title: "Project — Atelier PM" }] }),
   component: ProjectDetail,
 });
 
-const COLUMNS: { key: "not_started" | "in_progress" | "blocked" | "completed" | "delayed"; label: string; tone: string }[] = [
-  { key: "not_started", label: "Not started", tone: "bg-muted text-muted-foreground" },
-  { key: "in_progress", label: "In progress", tone: "bg-info/15 text-info" },
-  { key: "blocked", label: "Blocked", tone: "bg-destructive/15 text-destructive" },
-  { key: "delayed", label: "Delayed", tone: "bg-warning/15 text-warning" },
-  { key: "completed", label: "Completed", tone: "bg-success/15 text-success" },
+const COLUMNS: TaskStatus[] = [
+  "not_started",
+  "in_progress",
+  "blocked",
+  "delayed",
+  "completed",
 ];
 
 function ProjectDetail() {
@@ -28,7 +65,11 @@ function ProjectDetail() {
   const { data: project } = useQuery({
     queryKey: ["project", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("projects").select("*").eq("id", id).single();
+      const { data, error } = await supabase
+        .from("projects")
+        .select("*")
+        .eq("id", id)
+        .single();
       if (error) throw error;
       return data;
     },
@@ -37,23 +78,31 @@ function ProjectDetail() {
   const { data: tasks } = useQuery({
     queryKey: ["tasks", id],
     queryFn: async () => {
-      const { data, error } = await supabase.from("tasks").select("*").eq("project_id", id).order("created_at");
+      const { data, error } = await supabase
+        .from("tasks")
+        .select("*")
+        .eq("project_id", id)
+        .order("created_at");
       if (error) throw error;
       return data;
     },
   });
 
   const move = useMutation({
-    mutationFn: async ({ taskId, status }: { taskId: string; status: typeof COLUMNS[number]["key"] }) => {
+    mutationFn: async ({ taskId, status }: { taskId: string; status: TaskStatus }) => {
       const { error } = await supabase.from("tasks").update({ status }).eq("id", taskId);
       if (error) throw error;
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: ["tasks", id] }),
+    onError: (e: any) => toast.error(e.message ?? "Could not move task"),
   });
 
   return (
     <div className="max-w-7xl mx-auto px-6 py-10">
-      <Link to="/projects" className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground">
+      <Link
+        to="/projects"
+        className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+      >
         <ArrowLeft className="size-3" /> All projects
       </Link>
       <header className="mt-3 flex items-end justify-between">
@@ -64,32 +113,29 @@ function ProjectDetail() {
           </div>
           <h1 className="font-serif text-3xl mt-1">{project?.name ?? "—"}</h1>
         </div>
-        <button
-          onClick={() => setAdding(true)}
-          className="inline-flex items-center gap-1.5 rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90"
-        >
+        <Button size="sm" onClick={() => setAdding(true)}>
           <Plus className="size-3.5" /> Add task
-        </button>
+        </Button>
       </header>
 
       <div className="mt-8 grid grid-cols-2 md:grid-cols-5 gap-3">
         {COLUMNS.map((col) => {
-          const colTasks = tasks?.filter(t => t.status === col.key) ?? [];
+          const colTasks = tasks?.filter((t) => t.status === col) ?? [];
           return (
             <div
-              key={col.key}
+              key={col}
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 const taskId = e.dataTransfer.getData("text/plain");
-                if (taskId) move.mutate({ taskId, status: col.key });
+                if (taskId) move.mutate({ taskId, status: col });
               }}
               className="rounded-xl border bg-surface-muted/40 min-h-[400px] flex flex-col"
             >
               <div className="flex items-center justify-between px-3 py-2.5 border-b">
-                <div className="flex items-center gap-2">
-                  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${col.tone}`}>{col.label}</span>
-                </div>
-                <span className="text-xs text-muted-foreground tabular-nums">{colTasks.length}</span>
+                <TaskStatusBadge status={col} />
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {colTasks.length}
+                </span>
               </div>
               <div className="p-2 space-y-2 flex-1">
                 <AnimatePresence>
@@ -97,16 +143,26 @@ function ProjectDetail() {
                     <motion.div
                       key={t.id}
                       layout
-                      initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
+                      initial={{ opacity: 0, y: 4 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
                       draggable
-                      onDragStart={(e: any) => e.dataTransfer.setData("text/plain", t.id)}
+                      onDragStart={(e: any) =>
+                        e.dataTransfer.setData("text/plain", t.id)
+                      }
                       className="rounded-lg border bg-card p-3 cursor-grab active:cursor-grabbing hover:shadow-sm"
                     >
                       <div className="text-sm font-medium leading-snug">{t.title}</div>
-                      {t.description && <div className="mt-1 text-xs text-muted-foreground line-clamp-2">{t.description}</div>}
+                      {t.description && (
+                        <div className="mt-1 text-xs text-muted-foreground line-clamp-2">
+                          {t.description}
+                        </div>
+                      )}
                       <div className="mt-2 flex items-center justify-between text-[11px] text-muted-foreground">
-                        <PriorityPill priority={t.priority} />
-                        {t.end_date && <span>{new Date(t.end_date).toLocaleDateString()}</span>}
+                        <PriorityBadge priority={t.priority as Priority} />
+                        {t.end_date && (
+                          <span>{new Date(t.end_date).toLocaleDateString()}</span>
+                        )}
                       </div>
                     </motion.div>
                   ))}
@@ -117,86 +173,164 @@ function ProjectDetail() {
         })}
       </div>
 
-      <AnimatePresence>
-        {adding && (
-          <AddTaskDialog
-            projectId={id}
-            userId={user!.id}
-            onClose={() => setAdding(false)}
-            onCreated={() => { qc.invalidateQueries({ queryKey: ["tasks", id] }); setAdding(false); }}
-          />
-        )}
-      </AnimatePresence>
+      {user && (
+        <AddTaskDialog
+          open={adding}
+          onOpenChange={setAdding}
+          projectId={id}
+          userId={user.id}
+        />
+      )}
     </div>
   );
 }
 
-function PriorityPill({ priority }: { priority: string }) {
-  const map: Record<string, string> = {
-    low: "text-muted-foreground",
-    medium: "text-info",
-    high: "text-warning",
-    critical: "text-destructive",
-  };
-  return <span className={`capitalize ${map[priority]}`}>{priority}</span>;
-}
+const taskSchema = z.object({
+  title: z.string().trim().min(1, "Title is required").max(160),
+  description: z.string().trim().max(2000).optional().or(z.literal("")),
+  priority: z.enum(["low", "medium", "high", "critical"]),
+  end_date: z.string().optional().or(z.literal("")),
+});
 
-function AddTaskDialog({ projectId, userId, onClose, onCreated }: { projectId: string; userId: string; onClose: () => void; onCreated: () => void }) {
-  const [title, setTitle] = useState("");
-  const [desc, setDesc] = useState("");
-  const [priority, setPriority] = useState<"low" | "medium" | "high" | "critical">("medium");
-  const [end, setEnd] = useState("");
-  const [err, setErr] = useState<string | null>(null);
+type TaskForm = z.infer<typeof taskSchema>;
+
+function AddTaskDialog({
+  open,
+  onOpenChange,
+  projectId,
+  userId,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  projectId: string;
+  userId: string;
+}) {
+  const qc = useQueryClient();
+  const form = useForm<TaskForm>({
+    resolver: zodResolver(taskSchema),
+    defaultValues: { title: "", description: "", priority: "medium", end_date: "" },
+  });
 
   const create = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (v: TaskForm) => {
       const { error } = await supabase.from("tasks").insert({
-        project_id: projectId, title, description: desc || null,
-        priority, end_date: end || null, assignee: userId, created_by: userId,
+        project_id: projectId,
+        title: v.title,
+        description: v.description || null,
+        priority: v.priority,
+        end_date: v.end_date || null,
+        assignee: userId,
+        created_by: userId,
       } as any);
       if (error) throw error;
     },
-    onSuccess: onCreated,
-    onError: (e: any) => setErr(e.message),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["tasks", projectId] });
+      toast.success("Task added");
+      form.reset();
+      onOpenChange(false);
+    },
+    onError: (e: any) => toast.error(e.message ?? "Failed to add task"),
   });
 
   return (
-    <motion.div
-      initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-      className="fixed inset-0 z-50 bg-foreground/30 backdrop-blur-sm grid place-items-center p-4"
-      onClick={onClose}
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        onOpenChange(o);
+        if (!o) form.reset();
+      }}
     >
-      <motion.div
-        initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 12 }}
-        className="w-full max-w-md rounded-xl border bg-card p-6 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between">
-          <h2 className="font-serif text-xl">New task</h2>
-          <button onClick={onClose} className="text-muted-foreground hover:text-foreground"><X className="size-4" /></button>
-        </div>
-        <form onSubmit={(e) => { e.preventDefault(); setErr(null); create.mutate(); }} className="mt-5 space-y-3">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="Task title"
-            className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40" />
-          <textarea value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Description (optional)" rows={3}
-            className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40" />
-          <div className="grid grid-cols-2 gap-2">
-            <select value={priority} onChange={(e) => setPriority(e.target.value as any)}
-              className="rounded-md border bg-surface px-3 py-2 text-sm">
-              {["low", "medium", "high", "critical"].map(p => <option key={p} value={p}>{p}</option>)}
-            </select>
-            <input type="date" value={end} onChange={(e) => setEnd(e.target.value)}
-              className="rounded-md border bg-surface px-3 py-2 text-sm" />
-          </div>
-          {err && <div className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</div>}
-          <div className="flex justify-end gap-2 pt-2">
-            <button type="button" onClick={onClose} className="rounded-md border px-3 py-1.5 text-sm hover:bg-accent">Cancel</button>
-            <button type="submit" disabled={create.isPending} className="rounded-md bg-primary px-3 py-1.5 text-sm text-primary-foreground hover:opacity-90 disabled:opacity-50">
-              {create.isPending ? "Adding…" : "Add task"}
-            </button>
-          </div>
-        </form>
-      </motion.div>
-    </motion.div>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle className="font-serif text-xl">New task</DialogTitle>
+          <DialogDescription>Add a task to this project.</DialogDescription>
+        </DialogHeader>
+        <Form {...form}>
+          <form
+            onSubmit={form.handleSubmit((v) => create.mutate(v))}
+            className="space-y-4"
+          >
+            <FormField
+              control={form.control}
+              name="title"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Title</FormLabel>
+                  <FormControl>
+                    <Input placeholder="Task title" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
+              name="description"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Description</FormLabel>
+                  <FormControl>
+                    <Textarea rows={3} placeholder="Optional" {...field} />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <div className="grid grid-cols-2 gap-3">
+              <FormField
+                control={form.control}
+                name="priority"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Priority</FormLabel>
+                    <Select value={field.value} onValueChange={field.onChange}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select priority" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        {ALL_PRIORITIES.map((p) => (
+                          <SelectItem key={p} value={p} className="capitalize">
+                            {p}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              <FormField
+                control={form.control}
+                name="end_date"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Due date</FormLabel>
+                    <FormControl>
+                      <Input type="date" {...field} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => onOpenChange(false)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={create.isPending}>
+                {create.isPending ? "Adding…" : "Add task"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </Form>
+      </DialogContent>
+    </Dialog>
   );
 }
