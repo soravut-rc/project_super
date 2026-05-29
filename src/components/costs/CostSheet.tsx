@@ -301,7 +301,7 @@ export function CostSheet({ projectId }: { projectId: string }) {
               <TableHead className="text-right">Actual</TableHead>
               <TableHead className="text-right">Variance</TableHead>
               <TableHead>Remarks</TableHead>
-              <TableHead className="w-[60px]" />
+              <TableHead className="w-[120px]" />
             </TableRow>
           </TableHeader>
           <TableBody>
