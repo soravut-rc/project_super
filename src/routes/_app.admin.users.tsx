@@ -66,7 +66,7 @@ function AdminUsersPage() {
         ...p,
         roles: (ur ?? [])
           .filter((r) => r.user_id === p.id)
-          .map((r) => r.role as Role),
+          .map((r) => String(r.role).toLowerCase() as Role),
       }));
     },
   });
