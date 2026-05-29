@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -11,6 +11,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { ALL_PRIORITIES } from "@/lib/status";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
+import { SubtaskChecklist } from "@/components/subtasks/SubtaskChecklist";
 import {
   Dialog,
   DialogContent,
@@ -48,6 +49,7 @@ function ProjectDetail() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [adding, setAdding] = useState(false);
+  const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
 
   const { data: project } = useQuery({
     queryKey: ["project", id],
@@ -62,7 +64,7 @@ function ProjectDetail() {
     },
   });
 
-  const { data: tasks = [] } = useQuery<KanbanTask[]>({
+  const { data: rawTasks = [] } = useQuery<KanbanTask[]>({
     queryKey: ["tasks", id],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -78,6 +80,45 @@ function ProjectDetail() {
       return (data ?? []) as KanbanTask[];
     },
   });
+
+  const taskIds = useMemo(() => rawTasks.map((t) => t.id), [rawTasks]);
+
+  const { data: subtaskCounts = {} } = useQuery<
+    Record<string, { done: number; total: number }>
+  >({
+    queryKey: ["subtask-counts", id, taskIds],
+    enabled: taskIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("subtasks")
+        .select("task_id, is_completed")
+        .in("task_id", taskIds);
+      if (error) throw error;
+      const map: Record<string, { done: number; total: number }> = {};
+      for (const row of data ?? []) {
+        const k = (row as any).task_id as string;
+        if (!map[k]) map[k] = { done: 0, total: 0 };
+        map[k].total += 1;
+        if ((row as any).is_completed) map[k].done += 1;
+      }
+      return map;
+    },
+  });
+
+  const tasks = useMemo<KanbanTask[]>(
+    () =>
+      rawTasks.map((t) => ({
+        ...t,
+        subtask_done: subtaskCounts[t.id]?.done ?? 0,
+        subtask_total: subtaskCounts[t.id]?.total ?? 0,
+      })),
+    [rawTasks, subtaskCounts],
+  );
+
+  const selectedTask = useMemo(
+    () => tasks.find((t) => t.id === selectedTaskId) ?? null,
+    [tasks, selectedTaskId],
+  );
 
   // Realtime: any insert/update/delete on this project's tasks invalidates the cache
   useEffect(() => {
@@ -163,7 +204,11 @@ function ProjectDetail() {
       </header>
 
       <div className="mt-8">
-        <KanbanBoard tasks={tasks} onTaskMove={handleTaskMove} />
+        <KanbanBoard
+          tasks={tasks}
+          onTaskMove={handleTaskMove}
+          onTaskClick={(t) => setSelectedTaskId(t.id)}
+        />
       </div>
 
       {user && (
@@ -174,7 +219,45 @@ function ProjectDetail() {
           userId={user.id}
         />
       )}
+
+      <TaskDetailDialog
+        task={selectedTask}
+        open={!!selectedTask}
+        onOpenChange={(o) => !o && setSelectedTaskId(null)}
+      />
     </div>
+  );
+}
+
+function TaskDetailDialog({
+  task,
+  open,
+  onOpenChange,
+}: {
+  task: KanbanTask | null;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-lg">
+        {task && (
+          <>
+            <DialogHeader>
+              <DialogTitle className="font-serif text-xl">
+                {task.title}
+              </DialogTitle>
+              {task.description && (
+                <DialogDescription>{task.description}</DialogDescription>
+              )}
+            </DialogHeader>
+            <div className="pt-2">
+              <SubtaskChecklist taskId={task.id} />
+            </div>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }
 
