@@ -375,15 +375,35 @@ export function CostSheet({ projectId }: { projectId: string }) {
                       {p.remarks ?? "—"}
                     </TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="size-7"
-                        onClick={() => setAddChildFor(p)}
-                        title="Add sub-item"
-                      >
-                        <Plus className="size-3.5" />
-                      </Button>
+                      <div className="flex items-center justify-end gap-0.5">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-7"
+                          onClick={() => setAddChildFor(p)}
+                          title="Add sub-item"
+                        >
+                          <Plus className="size-3.5" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-7"
+                          onClick={() => setEditRow(p)}
+                          title="Edit"
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="size-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                          onClick={() => setDeleteRow(p)}
+                          title="Delete"
+                        >
+                          <Trash2 className="size-3.5" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
 
