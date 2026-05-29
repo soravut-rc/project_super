@@ -94,7 +94,10 @@ function Dashboard() {
           <p className="text-xs uppercase tracking-wider text-muted-foreground">Executive Overview</p>
           <h1 className="font-serif text-3xl mt-1">Portfolio Dashboard</h1>
         </div>
-        <p className="text-xs text-muted-foreground">{rows.length} projects in view</p>
+        <div className="flex items-center gap-3">
+          <p className="text-xs text-muted-foreground">{rows.length} projects in view</p>
+          <ThemeToggle />
+        </div>
       </header>
 
       {/* KPI cards */}
