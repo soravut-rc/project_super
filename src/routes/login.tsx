@@ -1,53 +1,105 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { useAuth } from "@/hooks/use-auth";
+import { useForm } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { z } from "zod";
+import { toast } from "sonner";
 import { motion } from "framer-motion";
 import { Sparkles } from "lucide-react";
+import { supabase } from "@/integrations/supabase/client";
+import { useAuth } from "@/hooks/use-auth";
+import {
+  Form,
+  FormControl,
+  FormField,
+  FormItem,
+  FormLabel,
+  FormMessage,
+} from "@/components/ui/form";
+import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
 
 export const Route = createFileRoute("/login")({
   head: () => ({ meta: [{ title: "Sign in — Atelier PM" }] }),
   component: LoginPage,
 });
 
+type Mode = "signin" | "signup" | "forgot";
+
+const schemaFor = (mode: Mode) => {
+  const base = {
+    email: z.string().trim().email("Enter a valid email").max(255),
+  };
+  if (mode === "forgot") return z.object(base);
+  const withPw = {
+    ...base,
+    password: z
+      .string()
+      .min(6, "Password must be at least 6 characters")
+      .max(72, "Password is too long"),
+  };
+  if (mode === "signin") return z.object(withPw);
+  return z.object({
+    ...withPw,
+    fullName: z.string().trim().min(1, "Full name is required").max(120),
+  });
+};
+
+type FormValues = {
+  email: string;
+  password?: string;
+  fullName?: string;
+};
+
 function LoginPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [mode, setMode] = useState<"signin" | "signup" | "forgot">("signin");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [mode, setMode] = useState<Mode>("signin");
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => { if (user) navigate({ to: "/dashboard", replace: true }); }, [user, navigate]);
+  const form = useForm<FormValues>({
+    resolver: zodResolver(schemaFor(mode)) as any,
+    defaultValues: { email: "", password: "", fullName: "" },
+  });
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErr(null); setInfo(null); setBusy(true);
+  useEffect(() => {
+    if (user) navigate({ to: "/dashboard", replace: true });
+  }, [user, navigate]);
+
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    form.clearErrors();
+  };
+
+  const onSubmit = async (v: FormValues) => {
+    setBusy(true);
     try {
       if (mode === "signup") {
         const { error } = await supabase.auth.signUp({
-          email, password,
+          email: v.email,
+          password: v.password!,
           options: {
             emailRedirectTo: `${window.location.origin}/dashboard`,
-            data: { full_name: fullName },
+            data: { full_name: v.fullName },
           },
         });
         if (error) throw error;
+        toast.success("Account created. Check your email to verify.");
       } else if (mode === "forgot") {
-        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        const { error } = await supabase.auth.resetPasswordForEmail(v.email, {
           redirectTo: `${window.location.origin}/reset-password`,
         });
         if (error) throw error;
-        setInfo("If an account exists for this email, a reset link has been sent.");
+        toast.success("If an account exists, a reset link has been sent.");
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { error } = await supabase.auth.signInWithPassword({
+          email: v.email,
+          password: v.password!,
+        });
         if (error) throw error;
       }
     } catch (e: any) {
-      setErr(e.message ?? "Something went wrong");
+      toast.error(e.message ?? "Something went wrong");
     } finally {
       setBusy(false);
     }
@@ -85,78 +137,113 @@ function LoginPage() {
           className="w-full max-w-sm"
         >
           <h1 className="font-serif text-3xl">
-            {mode === "signin" ? "Welcome back" : mode === "signup" ? "Create your account" : "Reset your password"}
+            {mode === "signin"
+              ? "Welcome back"
+              : mode === "signup"
+                ? "Create your account"
+                : "Reset your password"}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {mode === "signin" ? "Sign in to continue to your workspace."
-              : mode === "signup" ? "Start managing projects in minutes."
-              : "Enter your email and we'll send you a reset link."}
+            {mode === "signin"
+              ? "Sign in to continue to your workspace."
+              : mode === "signup"
+                ? "Start managing projects in minutes."
+                : "Enter your email and we'll send you a reset link."}
           </p>
 
-          <form onSubmit={submit} className="mt-8 space-y-3">
-            {mode === "signup" && (
-              <input
-                value={fullName}
-                onChange={(e) => setFullName(e.target.value)}
-                placeholder="Full name"
-                className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40"
-                required
-              />
-            )}
-            <input
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
-              className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40"
-              required
-            />
-            {mode !== "forgot" && (
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Password"
-                className="w-full rounded-md border bg-surface px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-ring/40"
-                minLength={6}
-                required
-              />
-            )}
-            {mode === "signin" && (
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => { setMode("forgot"); setErr(null); setInfo(null); }}
-                  className="text-xs text-muted-foreground hover:text-foreground"
-                >
-                  Forgot password?
-                </button>
-              </div>
-            )}
-            {err && <div className="rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive">{err}</div>}
-            {info && <div className="rounded-md bg-primary/10 px-3 py-2 text-xs text-primary">{info}</div>}
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full rounded-md bg-primary px-3 py-2 text-sm font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
+          <Form {...form}>
+            <form
+              onSubmit={form.handleSubmit(onSubmit)}
+              className="mt-8 space-y-4"
             >
-              {busy ? "Please wait…"
-                : mode === "signin" ? "Sign in"
-                : mode === "signup" ? "Create account"
-                : "Send reset link"}
-            </button>
-          </form>
+              {mode === "signup" && (
+                <FormField
+                  control={form.control}
+                  name="fullName"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Full name</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Jane Doe" autoComplete="name" {...field} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
+              <FormField
+                control={form.control}
+                name="email"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Email</FormLabel>
+                    <FormControl>
+                      <Input
+                        type="email"
+                        placeholder="you@company.com"
+                        autoComplete="email"
+                        {...field}
+                      />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+              {mode !== "forgot" && (
+                <FormField
+                  control={form.control}
+                  name="password"
+                  render={({ field }) => (
+                    <FormItem>
+                      <div className="flex items-center justify-between">
+                        <FormLabel>Password</FormLabel>
+                        {mode === "signin" && (
+                          <button
+                            type="button"
+                            onClick={() => switchMode("forgot")}
+                            className="text-xs text-muted-foreground hover:text-foreground"
+                          >
+                            Forgot password?
+                          </button>
+                        )}
+                      </div>
+                      <FormControl>
+                        <Input
+                          type="password"
+                          autoComplete={
+                            mode === "signup" ? "new-password" : "current-password"
+                          }
+                          {...field}
+                        />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              )}
+              <Button type="submit" disabled={busy} className="w-full">
+                {busy
+                  ? "Please wait…"
+                  : mode === "signin"
+                    ? "Sign in"
+                    : mode === "signup"
+                      ? "Create account"
+                      : "Send reset link"}
+              </Button>
+            </form>
+          </Form>
 
           <button
-            onClick={() => {
-              setMode(mode === "signin" ? "signup" : "signin");
-              setErr(null); setInfo(null);
-            }}
+            onClick={() =>
+              switchMode(mode === "signin" ? "signup" : "signin")
+            }
             className="mt-5 text-xs text-muted-foreground hover:text-foreground"
           >
-            {mode === "signin" ? "Don't have an account? Sign up"
-              : mode === "signup" ? "Already have an account? Sign in"
-              : "Back to sign in"}
+            {mode === "signin"
+              ? "Don't have an account? Sign up"
+              : mode === "signup"
+                ? "Already have an account? Sign in"
+                : "Back to sign in"}
           </button>
         </motion.div>
       </div>
