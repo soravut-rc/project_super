@@ -360,6 +360,44 @@ function TaskDetailDialog({
     },
   });
 
+  const updateProgress = useMutation({
+    mutationFn: async (v: { taskId: string; progress: number }) => {
+      const { error } = await supabase
+        .from("tasks")
+        .update({ progress: v.progress })
+        .eq("id", v.taskId);
+      if (error) throw error;
+    },
+    onMutate: async (v) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: tasksKey }),
+        qc.cancelQueries({ queryKey: ganttKey }),
+      ]);
+      const prevTasks = qc.getQueryData<KanbanTask[]>(tasksKey);
+      const prevGantt = qc.getQueryData<any[]>(ganttKey);
+      qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
+        (prev ?? []).map((t) =>
+          t.id === v.taskId ? { ...t, progress: v.progress } : t,
+        ),
+      );
+      qc.setQueryData<any[]>(ganttKey, (prev) =>
+        (prev ?? []).map((t) =>
+          t.id === v.taskId ? { ...t, progress: v.progress } : t,
+        ),
+      );
+      return { prevTasks, prevGantt };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prevTasks) qc.setQueryData(tasksKey, ctx.prevTasks);
+      if (ctx?.prevGantt) qc.setQueryData(ganttKey, ctx.prevGantt);
+      toast.error(e?.message ?? "Could not update progress");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ganttKey });
+    },
+  });
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
