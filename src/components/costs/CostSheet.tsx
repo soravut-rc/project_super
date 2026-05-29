@@ -121,6 +121,8 @@ export function CostSheet({ projectId }: { projectId: string }) {
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [addParentOpen, setAddParentOpen] = useState(false);
   const [addChildFor, setAddChildFor] = useState<CostRow | null>(null);
+  const [editRow, setEditRow] = useState<CostRow | null>(null);
+  const [deleteRow, setDeleteRow] = useState<CostRow | null>(null);
 
   const toggle = (id: string) =>
     setExpanded((p) => ({ ...p, [id]: !(p[id] ?? true) }));
