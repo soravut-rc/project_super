@@ -58,8 +58,9 @@ function MyTasks() {
                     {t.projects?.code} · {t.projects?.name}
                   </Link>
                 </td>
-                <td className="px-4 py-3 capitalize text-xs">{t.status.replace("_", " ")}</td>
-                <td className="px-4 py-3 capitalize text-xs">{t.priority}</td>
+                <td className="px-4 py-3"><TaskStatusBadge status={t.status as TaskStatus} /></td>
+                <td className="px-4 py-3"><PriorityBadge priority={t.priority as Priority} /></td>
+
                 <td className="px-4 py-3 text-xs text-muted-foreground">
                   {t.end_date ? new Date(t.end_date).toLocaleDateString() : "—"}
                 </td>
