@@ -12,12 +12,18 @@ type Tone =
   | "primary";
 
 const TONE_CLASS: Record<Tone, string> = {
-  neutral: "bg-muted text-muted-foreground hover:bg-muted",
-  info: "bg-info/15 text-info hover:bg-info/15",
-  success: "bg-success/15 text-success hover:bg-success/15",
-  warning: "bg-warning/15 text-warning hover:bg-warning/15",
-  destructive: "bg-destructive/15 text-destructive hover:bg-destructive/15",
-  primary: "bg-primary/15 text-primary hover:bg-primary/15",
+  neutral:
+    "bg-muted text-foreground/75 hover:bg-muted dark:text-foreground/80 ring-1 ring-inset ring-border/60",
+  info:
+    "bg-info/12 text-info hover:bg-info/12 dark:bg-info/20 dark:text-info ring-1 ring-inset ring-info/25",
+  success:
+    "bg-success/12 text-success hover:bg-success/12 dark:bg-success/20 dark:text-success ring-1 ring-inset ring-success/25",
+  warning:
+    "bg-warning/15 text-warning hover:bg-warning/15 dark:bg-warning/20 dark:text-warning ring-1 ring-inset ring-warning/30",
+  destructive:
+    "bg-destructive/12 text-destructive hover:bg-destructive/12 dark:bg-destructive/20 dark:text-destructive ring-1 ring-inset ring-destructive/25",
+  primary:
+    "bg-primary/12 text-primary hover:bg-primary/12 dark:bg-primary/20 dark:text-primary ring-1 ring-inset ring-primary/25",
 };
 
 export type ProjectStatus =
