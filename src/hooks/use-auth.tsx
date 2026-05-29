@@ -27,7 +27,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (s?.user) {
         setTimeout(async () => {
           const { data } = await supabase.from("user_roles").select("role").eq("user_id", s.user.id);
-          setRoles((data ?? []).map(r => r.role as Role));
+          setRoles((data ?? []).map(r => String(r.role).toLowerCase() as Role));
         }, 0);
       } else {
         setRoles([]);
@@ -39,7 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(s?.user ?? null);
       if (s?.user) {
         const { data } = await supabase.from("user_roles").select("role").eq("user_id", s.user.id);
-        setRoles((data ?? []).map(r => r.role as Role));
+        setRoles((data ?? []).map(r => String(r.role).toLowerCase() as Role));
       }
       setLoading(false);
     });
