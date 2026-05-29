@@ -270,7 +270,96 @@ function ProjectDetail() {
         open={!!selectedTask}
         onOpenChange={(o) => !o && setSelectedTaskId(null)}
       />
+
+      <ProjectSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        projectId={id}
+        currentStatus={project?.status ?? "planning"}
+        currentName={project?.name ?? ""}
+      />
     </div>
+  );
+}
+
+const PROJECT_STATUSES: { value: string; label: string }[] = [
+  { value: "planning", label: "Planning" },
+  { value: "active", label: "In Progress" },
+  { value: "on_hold", label: "On Hold" },
+  { value: "completed", label: "Completed" },
+  { value: "cancelled", label: "Cancelled" },
+];
+
+function ProjectSettingsDialog({
+  open,
+  onOpenChange,
+  projectId,
+  currentStatus,
+  currentName,
+}: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  projectId: string;
+  currentStatus: string;
+  currentName: string;
+}) {
+  const qc = useQueryClient();
+  const [status, setStatus] = useState(currentStatus);
+
+  useEffect(() => {
+    setStatus(currentStatus);
+  }, [currentStatus, open]);
+
+  const save = useMutation({
+    mutationFn: async (newStatus: string) => {
+      const { error } = await supabase
+        .from("projects")
+        .update({ status: newStatus as any })
+        .eq("id", projectId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["project", projectId] });
+      qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["project-summary-view"] });
+      toast.success("Project updated");
+      onOpenChange(false);
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to update project"),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Project Settings</DialogTitle>
+          <DialogDescription>{currentName}</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-2">
+          <label className="text-sm font-medium">Status</label>
+          <Select value={status} onValueChange={setStatus}>
+            <SelectTrigger>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PROJECT_STATUSES.map((s) => (
+                <SelectItem key={s.value} value={s.value}>
+                  {s.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            Cancel
+          </Button>
+          <Button onClick={() => save.mutate(status)} disabled={save.isPending}>
+            {save.isPending ? "Saving…" : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
