@@ -276,6 +276,7 @@ export function CostSheet({ projectId }: { projectId: string }) {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 
+  return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
