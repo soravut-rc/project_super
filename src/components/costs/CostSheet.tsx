@@ -517,7 +517,7 @@ function AddParentDialog({
 const childSchema = z.object({
   item_description: z.string().trim().min(1, "Required").max(200),
   actual_cost: z.coerce.number().min(0),
-  is_unplanned: z.boolean().default(false),
+  is_unplanned: z.boolean(),
   remarks: z.string().trim().max(500).optional().or(z.literal("")),
 });
 type ChildForm = z.infer<typeof childSchema>;
