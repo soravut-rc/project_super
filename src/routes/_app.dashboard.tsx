@@ -56,7 +56,9 @@ function Dashboard() {
   });
 
   const rows = data ?? [];
-  const activeCount = rows.filter((r) => r.project_status === "active").length;
+  const activeCount = rows.filter(
+    (r) => !["completed", "cancelled", "archived"].includes(String(r.project_status ?? "").toLowerCase()),
+  ).length;
   const totalBudget = rows.reduce((s, r) => s + Number(r.total_budget || 0), 0);
   const totalSpent = rows.reduce((s, r) => s + Number(r.total_spent || 0), 0);
   const totalVariance = totalBudget - totalSpent;
