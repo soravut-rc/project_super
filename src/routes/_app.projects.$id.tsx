@@ -9,7 +9,7 @@ import { ArrowLeft, Plus } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { ALL_PRIORITIES, type TaskStatus, type Priority } from "@/lib/status";
+import { ALL_PRIORITIES } from "@/lib/status";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
 import {
   Dialog,
