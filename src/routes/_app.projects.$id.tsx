@@ -206,11 +206,22 @@ function ProjectDetail() {
       </header>
 
       <div className="mt-8">
-        <KanbanBoard
-          tasks={tasks}
-          onTaskMove={handleTaskMove}
-          onTaskClick={(t) => setSelectedTaskId(t.id)}
-        />
+        <Tabs defaultValue="kanban">
+          <TabsList>
+            <TabsTrigger value="kanban">Kanban</TabsTrigger>
+            <TabsTrigger value="gantt">Timeline</TabsTrigger>
+          </TabsList>
+          <TabsContent value="kanban" className="mt-4">
+            <KanbanBoard
+              tasks={tasks}
+              onTaskMove={handleTaskMove}
+              onTaskClick={(t) => setSelectedTaskId(t.id)}
+            />
+          </TabsContent>
+          <TabsContent value="gantt" className="mt-4">
+            <GanttBoard projectId={id} />
+          </TabsContent>
+        </Tabs>
       </div>
 
       {user && (
