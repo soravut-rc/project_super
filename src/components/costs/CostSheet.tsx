@@ -447,7 +447,28 @@ export function CostSheet({ projectId }: { projectId: string }) {
                           <TableCell className="text-muted-foreground text-xs">
                             {c.remarks ?? "—"}
                           </TableCell>
-                          <TableCell />
+                          <TableCell className="text-right">
+                            <div className="flex items-center justify-end gap-0.5">
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-7"
+                                onClick={() => setEditRow(c)}
+                                title="Edit"
+                              >
+                                <Pencil className="size-3.5" />
+                              </Button>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="size-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                onClick={() => setDeleteRow(c)}
+                                title="Delete"
+                              >
+                                <Trash2 className="size-3.5" />
+                              </Button>
+                            </div>
+                          </TableCell>
                         </TableRow>
                       );
                     })}
