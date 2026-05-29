@@ -1,10 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
+import { useState, useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
 import { Progress } from "@/components/ui/progress";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart,
   ResponsiveContainer, Tooltip, XAxis, YAxis,
@@ -41,7 +43,7 @@ type ProjectSummary = {
 };
 
 const fmt = (n: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n || 0);
+  new Intl.NumberFormat("th-TH", { style: "currency", currency: "THB", maximumFractionDigits: 2 }).format(n || 0);
 
 function Dashboard() {
   const { data, isLoading } = useQuery({
@@ -55,7 +57,16 @@ function Dashboard() {
     },
   });
 
-  const rows = data ?? [];
+  const allRows = data ?? [];
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+
+  const rows = useMemo(() => {
+    if (statusFilter === "all") return allRows;
+    return allRows.filter(
+      (r) => String(r.project_status ?? "").toLowerCase() === statusFilter,
+    );
+  }, [allRows, statusFilter]);
+
   const activeCount = rows.filter(
     (r) => !["completed", "cancelled", "archived"].includes(String(r.project_status ?? "").toLowerCase()),
   ).length;
@@ -65,17 +76,19 @@ function Dashboard() {
   const totalUnplanned = rows.reduce((s, r) => s + Number(r.total_unplanned_spent || 0), 0);
   const totalPlanned = Math.max(totalSpent - totalUnplanned, 0);
 
-  const barData = rows.slice(0, 12).map((r) => ({
-    name: r.project_name.length > 14 ? r.project_name.slice(0, 12) + "…" : r.project_name,
-    Budget: Number(r.total_budget || 0),
-    Spent: Number(r.total_spent || 0),
-  }));
+  const barData = [...rows]
+    .sort((a, b) => Number(b.total_budget || 0) - Number(a.total_budget || 0))
+    .slice(0, 10)
+    .map((r) => ({
+      name: r.project_name.length > 14 ? r.project_name.slice(0, 12) + "…" : r.project_name,
+      Budget: Number(r.total_budget || 0),
+      Spent: Number(r.total_spent || 0),
+    }));
 
   const pieData = [
     { name: "Planned", value: totalPlanned },
     { name: "Unplanned", value: totalUnplanned },
   ];
-  const PIE_COLORS = [CHART_COLORS.planned, CHART_COLORS.unplanned];
 
   const kpis = [
     { label: "Active Projects", value: activeCount.toString(), icon: Briefcase, tone: "text-foreground" },
@@ -91,13 +104,26 @@ function Dashboard() {
 
   return (
     <div className="max-w-7xl mx-auto px-6 py-10">
-      <header className="flex items-end justify-between">
+      <header className="flex items-end justify-between gap-4 flex-wrap">
         <div>
           <p className="text-xs uppercase tracking-wider text-muted-foreground">Executive Overview</p>
           <h1 className="font-serif text-3xl mt-1">Portfolio Dashboard</h1>
         </div>
         <div className="flex items-center gap-3">
           <p className="text-xs text-muted-foreground">{rows.length} projects in view</p>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[180px] h-9">
+              <SelectValue placeholder="Filter by Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Projects</SelectItem>
+              <SelectItem value="planning">Planning</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="on_hold">On Hold</SelectItem>
+              <SelectItem value="completed">Completed</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
           <ThemeToggle />
         </div>
       </header>
@@ -134,7 +160,7 @@ function Dashboard() {
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
                 <XAxis dataKey="name" stroke="hsl(var(--muted-foreground))" fontSize={11} />
                 <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11}
-                  tickFormatter={(v) => `${(v / 1000).toFixed(0)}k`} />
+                  tickFormatter={(v) => `฿${(v / 1000).toFixed(0)}k`} />
                 <Tooltip
                   contentStyle={{
                     background: "hsl(var(--popover))",
@@ -185,17 +211,18 @@ function Dashboard() {
           <CardTitle className="text-sm">Project Health</CardTitle>
         </CardHeader>
         <CardContent className="p-0">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Project</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="w-[220px]">Task Progress</TableHead>
-                <TableHead className="text-right">Budget</TableHead>
-                <TableHead className="text-right">Spent</TableHead>
-                <TableHead className="text-right">Variance</TableHead>
-              </TableRow>
-            </TableHeader>
+          <div className="max-h-[400px] overflow-y-auto relative">
+            <Table>
+              <TableHeader className="sticky top-0 bg-background z-10">
+                <TableRow>
+                  <TableHead>Project</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead className="w-[220px]">Task Progress</TableHead>
+                  <TableHead className="text-right">Budget</TableHead>
+                  <TableHead className="text-right">Spent</TableHead>
+                  <TableHead className="text-right">Variance</TableHead>
+                </TableRow>
+              </TableHeader>
             <TableBody>
               {rows.map((r) => {
                 const overrun = Number(r.total_spent) > Number(r.total_budget);
@@ -242,7 +269,8 @@ function Dashboard() {
                 </TableRow>
               )}
             </TableBody>
-          </Table>
+            </Table>
+          </div>
         </CardContent>
       </Card>
     </div>
