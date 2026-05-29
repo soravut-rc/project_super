@@ -56,7 +56,9 @@ function Dashboard() {
   });
 
   const rows = data ?? [];
-  const activeCount = rows.filter((r) => r.project_status === "active").length;
+  const activeCount = rows.filter(
+    (r) => !["completed", "cancelled", "archived"].includes(String(r.project_status ?? "").toLowerCase()),
+  ).length;
   const totalBudget = rows.reduce((s, r) => s + Number(r.total_budget || 0), 0);
   const totalSpent = rows.reduce((s, r) => s + Number(r.total_spent || 0), 0);
   const totalVariance = totalBudget - totalSpent;
@@ -143,8 +145,8 @@ function Dashboard() {
                   formatter={(v: number) => fmt(v)}
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
-                <Bar dataKey="Budget" fill={CHART_COLORS.budget} radius={[4, 4, 0, 0]} />
-                <Bar dataKey="Spent" fill={CHART_COLORS.spent} radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Budget" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Spent" fill="#10b981" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>
@@ -168,9 +170,8 @@ function Dashboard() {
                 />
                 <Legend wrapperStyle={{ fontSize: 12 }} />
                 <Pie data={pieData} dataKey="value" nameKey="name" innerRadius={60} outerRadius={100} paddingAngle={2}>
-                  {pieData.map((_, i) => (
-                    <Cell key={i} fill={PIE_COLORS[i]} stroke="hsl(var(--background))" strokeWidth={2} />
-                  ))}
+                  <Cell key="cell-planned" fill="#3b82f6" stroke="#0f172a" strokeWidth={2} />
+                  <Cell key="cell-unplanned" fill="#ef4444" stroke="#0f172a" strokeWidth={2} />
                 </Pie>
               </PieChart>
             </ResponsiveContainer>
