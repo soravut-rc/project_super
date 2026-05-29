@@ -13,6 +13,8 @@ export type KanbanTask = {
   assignee?: string | null;
   assignee_name?: string | null;
   assignee_avatar_url?: string | null;
+  subtask_done?: number;
+  subtask_total?: number;
 };
 
 export type TaskMove = {
