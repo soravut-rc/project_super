@@ -35,6 +35,7 @@ type Props = {
    * Parent owns the persistence and optimistic cache update.
    */
   onTaskMove?: (move: TaskMove) => void;
+  onTaskClick?: (task: KanbanTask) => void;
 };
 
 /**
@@ -47,6 +48,7 @@ export function KanbanBoard({
   tasks,
   columns = DEFAULT_COLUMNS,
   onTaskMove,
+  onTaskClick,
 }: Props) {
   const [activeId, setActiveId] = useState<string | null>(null);
 
@@ -138,7 +140,12 @@ export function KanbanBoard({
         }}
       >
         {columns.map((col) => (
-          <KanbanColumn key={col} status={col} tasks={byColumn[col]} />
+          <KanbanColumn
+            key={col}
+            status={col}
+            tasks={byColumn[col]}
+            onTaskClick={onTaskClick}
+          />
         ))}
       </div>
       <DragOverlay>

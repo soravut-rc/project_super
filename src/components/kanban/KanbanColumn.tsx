@@ -12,13 +12,14 @@ import type { KanbanTask } from "./types";
 type Props = {
   status: TaskStatus;
   tasks: KanbanTask[];
+  onTaskClick?: (task: KanbanTask) => void;
 };
 
 /**
  * Droppable column hosting a vertical sortable list of task cards.
  * Receives its tasks as a prop — no data fetching.
  */
-export function KanbanColumn({ status, tasks }: Props) {
+export function KanbanColumn({ status, tasks, onTaskClick }: Props) {
   const { setNodeRef, isOver } = useDroppable({
     id: status,
     data: { type: "column" },
@@ -51,7 +52,11 @@ export function KanbanColumn({ status, tasks }: Props) {
             </div>
           )}
           {tasks.map((t) => (
-            <SortableKanbanTaskCard key={t.id} task={t} />
+            <SortableKanbanTaskCard
+              key={t.id}
+              task={t}
+              onClick={onTaskClick ? () => onTaskClick(t) : undefined}
+            />
           ))}
         </div>
       </SortableContext>
