@@ -41,6 +41,53 @@ export type Database = {
         }
         Relationships: []
       }
+      project_costs: {
+        Row: {
+          actual_amount: number | null
+          budget_amount: number | null
+          category: Database["public"]["Enums"]["cost_category"]
+          created_at: string | null
+          created_by: string | null
+          description: string | null
+          expense_date: string | null
+          id: string
+          project_id: string
+          updated_at: string | null
+        }
+        Insert: {
+          actual_amount?: number | null
+          budget_amount?: number | null
+          category: Database["public"]["Enums"]["cost_category"]
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          expense_date?: string | null
+          id?: string
+          project_id: string
+          updated_at?: string | null
+        }
+        Update: {
+          actual_amount?: number | null
+          budget_amount?: number | null
+          category?: Database["public"]["Enums"]["cost_category"]
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          expense_date?: string | null
+          id?: string
+          project_id?: string
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_costs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       projects: {
         Row: {
           code: string
@@ -277,6 +324,12 @@ export type Database = {
         | "accounting"
         | "purchasing"
         | "executive"
+      cost_category:
+        | "Labor"
+        | "Material"
+        | "Outsource"
+        | "Travel"
+        | "Miscellaneous"
       project_status:
         | "planning"
         | "active"
@@ -427,6 +480,13 @@ export const Constants = {
         "accounting",
         "purchasing",
         "executive",
+      ],
+      cost_category: [
+        "Labor",
+        "Material",
+        "Outsource",
+        "Travel",
+        "Miscellaneous",
       ],
       project_status: [
         "planning",
