@@ -1,9 +1,9 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LayoutDashboard, FolderKanban, ListChecks, Sun, Moon, LogOut, Sparkles } from "lucide-react";
+import { LayoutDashboard, FolderKanban, ListChecks, Sun, Moon, LogOut, Sparkles, Users } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useTheme } from "@/hooks/use-theme";
 
-const items = [
+const baseItems = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/projects", label: "Projects", icon: FolderKanban },
   { to: "/tasks", label: "My Tasks", icon: ListChecks },
@@ -13,6 +13,9 @@ export function AppSidebar() {
   const path = useRouterState({ select: (r) => r.location.pathname });
   const { user, roles, signOut } = useAuth();
   const { theme, toggle } = useTheme();
+  const items = roles.includes("admin")
+    ? [...baseItems, { to: "/admin/users", label: "Users", icon: Users }]
+    : baseItems;
 
   return (
     <aside className="hidden md:flex w-60 shrink-0 flex-col border-r bg-sidebar text-sidebar-foreground">
