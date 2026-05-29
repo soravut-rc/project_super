@@ -275,10 +275,11 @@ function ProjectDetail() {
 }
 
 function KanbanColumn({ status, tasks }: { status: TaskStatus; tasks: Task[] }) {
-  const { setNodeRef, isOver } = useSortable({
+  const { setNodeRef, isOver } = useDroppable({
     id: status,
     data: { type: "column" },
   });
+
 
   return (
     <div
