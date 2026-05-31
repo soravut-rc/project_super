@@ -343,6 +343,8 @@ function ThemeToggle() {
       {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
     </Button>
   );
+}
+
 
 function ManagerCell({
   entry,
