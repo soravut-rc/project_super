@@ -300,6 +300,8 @@ function ProjectSettingsDialog({
   currentStatus,
   currentName,
   currentManagerId,
+  currentStartDate,
+  currentEndDate,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -307,15 +309,21 @@ function ProjectSettingsDialog({
   currentStatus: string;
   currentName: string;
   currentManagerId: string | null;
+  currentStartDate: string | null;
+  currentEndDate: string | null;
 }) {
   const qc = useQueryClient();
   const [status, setStatus] = useState(currentStatus);
   const [managerId, setManagerId] = useState<string>(currentManagerId ?? "__none__");
+  const [startDate, setStartDate] = useState<Date | undefined>(currentStartDate ? new Date(`${currentStartDate}T00:00:00`) : undefined);
+  const [endDate, setEndDate] = useState<Date | undefined>(currentEndDate ? new Date(`${currentEndDate}T00:00:00`) : undefined);
 
   useEffect(() => {
     setStatus(currentStatus);
     setManagerId(currentManagerId ?? "__none__");
-  }, [currentStatus, currentManagerId, open]);
+    setStartDate(currentStartDate ? new Date(`${currentStartDate}T00:00:00`) : undefined);
+    setEndDate(currentEndDate ? new Date(`${currentEndDate}T00:00:00`) : undefined);
+  }, [currentStatus, currentManagerId, currentStartDate, currentEndDate, open]);
 
   const { data: profiles = [] } = useQuery({
     queryKey: ["profiles-list"],
@@ -337,6 +345,8 @@ function ProjectSettingsDialog({
         .update({
           status: status as any,
           manager_id: managerId === "__none__" ? null : managerId,
+          start_date: startDate ? toISODate(startDate) : null,
+          end_date: endDate ? toISODate(endDate) : null,
         } as any)
         .eq("id", projectId);
       if (error) throw error;
