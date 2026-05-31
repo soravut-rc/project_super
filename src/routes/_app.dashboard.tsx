@@ -276,6 +276,9 @@ function Dashboard() {
                       </div>
                     </TableCell>
                     <TableCell>
+                      <ManagerCell entry={managerMap[r.project_id]} />
+                    </TableCell>
+                    <TableCell>
                       <StatusPill status={r.project_status} />
                     </TableCell>
                     <TableCell>
@@ -298,7 +301,7 @@ function Dashboard() {
               })}
               {!isLoading && rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-10">
+                  <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-10">
                     No projects to summarize yet.
                   </TableCell>
                 </TableRow>
