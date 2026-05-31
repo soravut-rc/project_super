@@ -92,8 +92,8 @@ function Dashboard() {
 
 
   const allRows = data ?? [];
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [managerFilter, setManagerFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [managerFilter, setManagerFilter] = useState<string[]>([]);
 
   const managerOptions = useMemo(() => {
     const seen = new Map<string, string>();
@@ -104,17 +104,20 @@ function Dashboard() {
         if (!seen.has(e.manager_id)) seen.set(e.manager_id, name);
       }
     }
-    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+    const opts = Array.from(seen.entries()).map(([id, name]) => ({ value: id, label: name }));
+    return [{ value: "__unassigned__", label: "⚠️ Unassigned" }, ...opts];
   }, [managerMap]);
 
   const rows = useMemo(() => {
     return allRows.filter((r) => {
-      if (statusFilter !== "all" && String(r.project_status ?? "").toLowerCase() !== statusFilter) return false;
-      if (managerFilter !== "all") {
+      if (statusFilter.length > 0) {
+        const s = String(r.project_status ?? "").toLowerCase();
+        if (!statusFilter.includes(s)) return false;
+      }
+      if (managerFilter.length > 0) {
         const mid = managerMap[r.project_id]?.manager_id ?? null;
-        if (managerFilter === "__unassigned__") {
-          if (mid) return false;
-        } else if (mid !== managerFilter) return false;
+        const key = mid ?? "__unassigned__";
+        if (!managerFilter.includes(key)) return false;
       }
       return true;
     });
