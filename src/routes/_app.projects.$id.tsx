@@ -277,6 +277,7 @@ function ProjectDetail() {
         projectId={id}
         currentStatus={project?.status ?? "planning"}
         currentName={project?.name ?? ""}
+        currentManagerId={(project as any)?.manager_id ?? null}
       />
     </div>
   );
