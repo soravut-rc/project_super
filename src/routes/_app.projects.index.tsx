@@ -37,7 +37,11 @@ type ProjectRow = {
   customer: string | null;
   status: ProjectStatus;
   contract_value: number | null;
+  manager_id: string | null;
+  manager_name?: string | null;
+  manager_avatar?: string | null;
 };
+
 
 
 export const Route = createFileRoute("/_app/projects/")({
@@ -58,9 +62,33 @@ function ProjectsPage() {
         .select("*")
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return data;
+      const rows = (data ?? []) as any[];
+      const ids = Array.from(new Set(rows.map((r) => r.manager_id).filter(Boolean))) as string[];
+      let profilesById: Record<string, { full_name: string | null; email: string | null; avatar_url: string | null }> = {};
+      if (ids.length > 0) {
+        const { data: profs } = await supabase
+          .from("profiles")
+          .select("id, full_name, email, avatar_url")
+          .in("id", ids);
+        for (const p of profs ?? []) {
+          profilesById[(p as any).id] = {
+            full_name: (p as any).full_name,
+            email: (p as any).email,
+            avatar_url: (p as any).avatar_url,
+          };
+        }
+      }
+      return rows.map((r) => {
+        const prof = r.manager_id ? profilesById[r.manager_id] : null;
+        return {
+          ...r,
+          manager_name: prof?.full_name || prof?.email || null,
+          manager_avatar: prof?.avatar_url || null,
+        };
+      });
     },
   });
+
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-10">
@@ -128,6 +156,34 @@ const projectColumns: ColumnDef<ProjectRow>[] = [
     cell: ({ row }) => (
       <span className="text-muted-foreground">{row.original.customer ?? "—"}</span>
     ),
+  },
+  {
+    id: "manager",
+    header: "Manager",
+    cell: ({ row }) => {
+      const r = row.original;
+      if (!r.manager_id) {
+        return (
+          <span className="inline-flex items-center rounded-full bg-destructive/15 text-destructive px-2 py-0.5 text-[10px] font-medium">
+            ⚠️ Unassigned
+          </span>
+        );
+      }
+      const name = r.manager_name || "Assigned";
+      const initials = name.split(/\s+/).map((s) => s[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
+      return (
+        <div className="flex items-center gap-2">
+          <div className="size-6 rounded-full bg-muted text-[10px] font-medium flex items-center justify-center overflow-hidden">
+            {r.manager_avatar ? (
+              <img src={r.manager_avatar} alt={name} className="size-full object-cover" />
+            ) : (
+              <span>{initials}</span>
+            )}
+          </div>
+          <span className="text-xs">{name}</span>
+        </div>
+      );
+    },
   },
   {
     accessorKey: "status",

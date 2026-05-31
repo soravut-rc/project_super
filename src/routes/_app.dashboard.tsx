@@ -57,6 +57,40 @@ function Dashboard() {
     },
   });
 
+  const { data: managerMap = {} } = useQuery({
+    queryKey: ["projects-managers"],
+    queryFn: async () => {
+      const { data: projs, error: e1 } = await supabase
+        .from("projects")
+        .select("id, manager_id");
+      if (e1) throw e1;
+      const ids = Array.from(
+        new Set((projs ?? []).map((p: any) => p.manager_id).filter(Boolean)),
+      ) as string[];
+      let profilesById: Record<string, { full_name: string | null; email: string | null; avatar_url: string | null }> = {};
+      if (ids.length > 0) {
+        const { data: profs } = await supabase
+          .from("profiles")
+          .select("id, full_name, email, avatar_url")
+          .in("id", ids);
+        for (const p of profs ?? []) {
+          profilesById[(p as any).id] = {
+            full_name: (p as any).full_name,
+            email: (p as any).email,
+            avatar_url: (p as any).avatar_url,
+          };
+        }
+      }
+      const map: Record<string, { manager_id: string | null; profile: typeof profilesById[string] | null }> = {};
+      for (const p of projs ?? []) {
+        const mid = (p as any).manager_id as string | null;
+        map[(p as any).id] = { manager_id: mid, profile: mid ? profilesById[mid] ?? null : null };
+      }
+      return map;
+    },
+  });
+
+
   const allRows = data ?? [];
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
@@ -216,6 +250,7 @@ function Dashboard() {
               <TableHeader className="sticky top-0 bg-background z-10">
                 <TableRow>
                   <TableHead>Project</TableHead>
+                  <TableHead>Manager</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="w-[220px]">Task Progress</TableHead>
                   <TableHead className="text-right">Budget</TableHead>
@@ -241,6 +276,9 @@ function Dashboard() {
                       </div>
                     </TableCell>
                     <TableCell>
+                      <ManagerCell entry={managerMap[r.project_id]} />
+                    </TableCell>
+                    <TableCell>
                       <StatusPill status={r.project_status} />
                     </TableCell>
                     <TableCell>
@@ -263,7 +301,7 @@ function Dashboard() {
               })}
               {!isLoading && rows.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-10">
+                  <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-10">
                     No projects to summarize yet.
                   </TableCell>
                 </TableRow>
@@ -306,3 +344,34 @@ function ThemeToggle() {
     </Button>
   );
 }
+
+
+function ManagerCell({
+  entry,
+}: {
+  entry?: { manager_id: string | null; profile: { full_name: string | null; email: string | null; avatar_url: string | null } | null };
+}) {
+  if (!entry || !entry.manager_id) {
+    return (
+      <Badge variant="destructive" className="text-[10px]">
+        ⚠️ Unassigned
+      </Badge>
+    );
+  }
+  const name = entry.profile?.full_name || entry.profile?.email || "Assigned";
+  const initials = (name || "?")
+    .split(/\s+/).map((s) => s[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
+  return (
+    <div className="flex items-center gap-2">
+      <div className="size-6 rounded-full bg-muted text-[10px] font-medium flex items-center justify-center overflow-hidden">
+        {entry.profile?.avatar_url ? (
+          <img src={entry.profile.avatar_url} alt={name} className="size-full object-cover" />
+        ) : (
+          <span>{initials}</span>
+        )}
+      </div>
+      <span className="text-xs">{name}</span>
+    </div>
+  );
+}
+
