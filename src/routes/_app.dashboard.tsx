@@ -250,6 +250,7 @@ function Dashboard() {
               <TableHeader className="sticky top-0 bg-background z-10">
                 <TableRow>
                   <TableHead>Project</TableHead>
+                  <TableHead>Manager</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead className="w-[220px]">Task Progress</TableHead>
                   <TableHead className="text-right">Budget</TableHead>
