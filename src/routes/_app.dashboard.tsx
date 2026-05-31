@@ -343,4 +343,33 @@ function ThemeToggle() {
       {theme === "light" ? <Moon className="size-4" /> : <Sun className="size-4" />}
     </Button>
   );
+
+function ManagerCell({
+  entry,
+}: {
+  entry?: { manager_id: string | null; profile: { full_name: string | null; email: string | null; avatar_url: string | null } | null };
+}) {
+  if (!entry || !entry.manager_id) {
+    return (
+      <Badge variant="destructive" className="text-[10px]">
+        ⚠️ Unassigned
+      </Badge>
+    );
+  }
+  const name = entry.profile?.full_name || entry.profile?.email || "Assigned";
+  const initials = (name || "?")
+    .split(/\s+/).map((s) => s[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
+  return (
+    <div className="flex items-center gap-2">
+      <div className="size-6 rounded-full bg-muted text-[10px] font-medium flex items-center justify-center overflow-hidden">
+        {entry.profile?.avatar_url ? (
+          <img src={entry.profile.avatar_url} alt={name} className="size-full object-cover" />
+        ) : (
+          <span>{initials}</span>
+        )}
+      </div>
+      <span className="text-xs">{name}</span>
+    </div>
+  );
 }
+
