@@ -57,6 +57,40 @@ function Dashboard() {
     },
   });
 
+  const { data: managerMap = {} } = useQuery({
+    queryKey: ["projects-managers"],
+    queryFn: async () => {
+      const { data: projs, error: e1 } = await supabase
+        .from("projects")
+        .select("id, manager_id");
+      if (e1) throw e1;
+      const ids = Array.from(
+        new Set((projs ?? []).map((p: any) => p.manager_id).filter(Boolean)),
+      ) as string[];
+      let profilesById: Record<string, { full_name: string | null; email: string | null; avatar_url: string | null }> = {};
+      if (ids.length > 0) {
+        const { data: profs } = await supabase
+          .from("profiles")
+          .select("id, full_name, email, avatar_url")
+          .in("id", ids);
+        for (const p of profs ?? []) {
+          profilesById[(p as any).id] = {
+            full_name: (p as any).full_name,
+            email: (p as any).email,
+            avatar_url: (p as any).avatar_url,
+          };
+        }
+      }
+      const map: Record<string, { manager_id: string | null; profile: typeof profilesById[string] | null }> = {};
+      for (const p of projs ?? []) {
+        const mid = (p as any).manager_id as string | null;
+        map[(p as any).id] = { manager_id: mid, profile: mid ? profilesById[mid] ?? null : null };
+      }
+      return map;
+    },
+  });
+
+
   const allRows = data ?? [];
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
