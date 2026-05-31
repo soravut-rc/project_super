@@ -29,13 +29,8 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { MultiSelect } from "@/components/ui/multi-select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type ProjectRow = {
@@ -62,8 +57,8 @@ function ProjectsPage() {
   const canCreate = roles.includes("admin") || roles.includes("head_pm");
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"list" | "timeline">("list");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [managerFilter, setManagerFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [managerFilter, setManagerFilter] = useState<string[]>([]);
 
   const { data: projects, isLoading } = useQuery({
     queryKey: ["projects"],
@@ -109,16 +104,16 @@ function ProjectsPage() {
         seen.set(r.manager_id, r.manager_name || "Manager");
       }
     }
-    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+    const opts = Array.from(seen.entries()).map(([id, name]) => ({ value: id, label: name }));
+    return [{ value: "__unassigned__", label: "⚠️ Unassigned" }, ...opts];
   }, [allRows]);
 
   const filteredRows = useMemo(() => {
     return allRows.filter((r) => {
-      if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      if (managerFilter === "__unassigned__") {
-        if (r.manager_id) return false;
-      } else if (managerFilter !== "all") {
-        if (r.manager_id !== managerFilter) return false;
+      if (statusFilter.length > 0 && !statusFilter.includes(r.status)) return false;
+      if (managerFilter.length > 0) {
+        const key = r.manager_id ?? "__unassigned__";
+        if (!managerFilter.includes(key)) return false;
       }
       return true;
     });
@@ -132,31 +127,28 @@ function ProjectsPage() {
           <h1 className="font-serif text-3xl mt-1">Projects</h1>
         </div>
         <div className="flex items-center gap-3 flex-wrap">
-          <Select value={managerFilter} onValueChange={setManagerFilter}>
-            <SelectTrigger className="w-[200px] h-9">
-              <SelectValue placeholder="Filter by Manager" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Managers</SelectItem>
-              <SelectItem value="__unassigned__">⚠️ Unassigned</SelectItem>
-              {managerOptions.map((m) => (
-                <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-[170px] h-9">
-              <SelectValue placeholder="Filter by Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Statuses</SelectItem>
-              <SelectItem value="planning">Planning</SelectItem>
-              <SelectItem value="active">Active</SelectItem>
-              <SelectItem value="on_hold">On Hold</SelectItem>
-              <SelectItem value="completed">Completed</SelectItem>
-              <SelectItem value="cancelled">Cancelled</SelectItem>
-            </SelectContent>
-          </Select>
+          <MultiSelect
+            label="Managers"
+            placeholder="All Managers"
+            value={managerFilter}
+            onChange={setManagerFilter}
+            options={managerOptions}
+            width="w-[210px]"
+          />
+          <MultiSelect
+            label="Statuses"
+            placeholder="All Statuses"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: "planning", label: "Planning" },
+              { value: "active", label: "Active" },
+              { value: "on_hold", label: "On Hold" },
+              { value: "completed", label: "Completed" },
+              { value: "cancelled", label: "Cancelled" },
+            ]}
+            width="w-[190px]"
+          />
           <Tabs value={view} onValueChange={(v) => setView(v as any)}>
             <TabsList>
               <TabsTrigger value="list"><List className="size-3.5 mr-1" />List</TabsTrigger>
