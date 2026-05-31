@@ -118,6 +118,7 @@ export type Database = {
           description: string | null
           end_date: string | null
           id: string
+          manager_id: string | null
           name: string
           pm_owner: string | null
           start_date: string | null
@@ -133,6 +134,7 @@ export type Database = {
           description?: string | null
           end_date?: string | null
           id?: string
+          manager_id?: string | null
           name: string
           pm_owner?: string | null
           start_date?: string | null
@@ -148,6 +150,7 @@ export type Database = {
           description?: string | null
           end_date?: string | null
           id?: string
+          manager_id?: string | null
           name?: string
           pm_owner?: string | null
           start_date?: string | null
