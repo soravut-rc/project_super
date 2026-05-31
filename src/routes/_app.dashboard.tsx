@@ -167,31 +167,28 @@ function Dashboard() {
         </div>
         <div className="flex items-center gap-3">
           <p className="text-xs text-muted-foreground">{rows.length} projects in view</p>
-          <Select value={managerFilter} onValueChange={setManagerFilter}>
-            <SelectTrigger className="w-[200px] h-9">
-              <SelectValue placeholder="Filter by Manager" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Managers</SelectItem>
-              <SelectItem value="__unassigned__">⚠️ Unassigned</SelectItem>
-              {managerOptions.map((m) => (
-                <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Select value={statusFilter} onValueChange={setStatusFilter}>
-            <SelectTrigger className="w-[180px] h-9">
-              <SelectValue placeholder="Filter by Status" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Projects</SelectItem>
-              <SelectItem value="planning">Planning</SelectItem>
-              <SelectItem value="active">Active</SelectItem>
-              <SelectItem value="on_hold">On Hold</SelectItem>
-              <SelectItem value="completed">Completed</SelectItem>
-              <SelectItem value="cancelled">Cancelled</SelectItem>
-            </SelectContent>
-          </Select>
+          <MultiSelect
+            label="Managers"
+            placeholder="All Managers"
+            value={managerFilter}
+            onChange={setManagerFilter}
+            options={managerOptions}
+            width="w-[210px]"
+          />
+          <MultiSelect
+            label="Statuses"
+            placeholder="All Statuses"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: "planning", label: "Planning" },
+              { value: "active", label: "Active" },
+              { value: "on_hold", label: "On Hold" },
+              { value: "completed", label: "Completed" },
+              { value: "cancelled", label: "Cancelled" },
+            ]}
+            width="w-[190px]"
+          />
           <ThemeToggle />
         </div>
       </header>
