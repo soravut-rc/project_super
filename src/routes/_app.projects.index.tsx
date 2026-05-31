@@ -158,6 +158,34 @@ const projectColumns: ColumnDef<ProjectRow>[] = [
     ),
   },
   {
+    id: "manager",
+    header: "Manager",
+    cell: ({ row }) => {
+      const r = row.original;
+      if (!r.manager_id) {
+        return (
+          <span className="inline-flex items-center rounded-full bg-destructive/15 text-destructive px-2 py-0.5 text-[10px] font-medium">
+            ⚠️ Unassigned
+          </span>
+        );
+      }
+      const name = r.manager_name || "Assigned";
+      const initials = name.split(/\s+/).map((s) => s[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
+      return (
+        <div className="flex items-center gap-2">
+          <div className="size-6 rounded-full bg-muted text-[10px] font-medium flex items-center justify-center overflow-hidden">
+            {r.manager_avatar ? (
+              <img src={r.manager_avatar} alt={name} className="size-full object-cover" />
+            ) : (
+              <span>{initials}</span>
+            )}
+          </div>
+          <span className="text-xs">{name}</span>
+        </div>
+      );
+    },
+  },
+  {
     accessorKey: "status",
     header: "Status",
     cell: ({ row }) => <StatusBadge status={row.original.status} />,
