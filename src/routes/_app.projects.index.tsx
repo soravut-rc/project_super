@@ -45,6 +45,8 @@ type ProjectRow = {
   end_date: string | null;
   manager_name?: string | null;
   manager_avatar?: string | null;
+  total_tasks?: number;
+  completed_tasks?: number;
 };
 
 export const Route = createFileRoute("/_app/projects/")({
@@ -84,12 +86,25 @@ function ProjectsPage() {
           };
         }
       }
+      const { data: summary } = await (supabase as any)
+        .from("project_summary_view")
+        .select("project_id, total_tasks, completed_tasks");
+      const summaryById: Record<string, { total_tasks: number; completed_tasks: number }> = {};
+      for (const s of (summary ?? []) as any[]) {
+        summaryById[s.project_id] = {
+          total_tasks: Number(s.total_tasks) || 0,
+          completed_tasks: Number(s.completed_tasks) || 0,
+        };
+      }
       return rows.map((r) => {
         const prof = r.manager_id ? profilesById[r.manager_id] : null;
+        const sm = summaryById[r.id];
         return {
           ...r,
           manager_name: prof?.full_name || prof?.email || null,
           manager_avatar: prof?.avatar_url || null,
+          total_tasks: sm?.total_tasks ?? 0,
+          completed_tasks: sm?.completed_tasks ?? 0,
         } as ProjectRow;
       });
     },
@@ -369,13 +384,32 @@ function TimelineView({ rows }: { rows: ProjectRow[] }) {
                   </div>
                 </div>
                 <div className="relative" style={{ width: timelineW, height: 56 }}>
-                  <div
-                    className={`absolute top-1/2 -translate-y-1/2 h-6 rounded-md ${barColor} shadow-sm flex items-center px-2 text-[10px] font-medium text-white truncate`}
-                    style={{ left: offsetDays * DAY_PX, width: durationDays * DAY_PX }}
-                    title={`${r.start_date} → ${r.end_date}`}
-                  >
-                    {durationDays * DAY_PX > 50 ? `${r.start_date} → ${r.end_date}` : ""}
-                  </div>
+                  {(() => {
+                    const total = r.total_tasks ?? 0;
+                    const done = r.completed_tasks ?? 0;
+                    const pct = total > 0 ? Math.min(100, Math.max(0, Math.round((done / total) * 100))) : 0;
+                    const barW = durationDays * DAY_PX;
+                    const label = barW > 90
+                      ? `[ ${pct}% ] ${r.start_date} → ${r.end_date}`
+                      : barW > 50
+                        ? `${pct}%`
+                        : "";
+                    return (
+                      <div
+                        className={`absolute top-1/2 -translate-y-1/2 h-6 rounded-md ${barColor} shadow-sm overflow-hidden`}
+                        style={{ left: offsetDays * DAY_PX, width: barW, position: "absolute" }}
+                        title={`${r.start_date} → ${r.end_date} · Progress: ${pct}% (${done}/${total})`}
+                      >
+                        <div
+                          className="absolute left-0 top-0 h-full bg-black/25"
+                          style={{ width: `${pct}%` }}
+                        />
+                        <div className="relative z-10 flex items-center h-full px-2 text-[10px] font-medium text-white truncate">
+                          {label}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             );
