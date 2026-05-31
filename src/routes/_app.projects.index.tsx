@@ -57,8 +57,8 @@ function ProjectsPage() {
   const canCreate = roles.includes("admin") || roles.includes("head_pm");
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"list" | "timeline">("list");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [managerFilter, setManagerFilter] = useState<string>("all");
+  const [statusFilter, setStatusFilter] = useState<string[]>([]);
+  const [managerFilter, setManagerFilter] = useState<string[]>([]);
 
   const { data: projects, isLoading } = useQuery({
     queryKey: ["projects"],
