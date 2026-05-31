@@ -86,12 +86,25 @@ function ProjectsPage() {
           };
         }
       }
+      const { data: summary } = await (supabase as any)
+        .from("project_summary_view")
+        .select("project_id, total_tasks, completed_tasks");
+      const summaryById: Record<string, { total_tasks: number; completed_tasks: number }> = {};
+      for (const s of (summary ?? []) as any[]) {
+        summaryById[s.project_id] = {
+          total_tasks: Number(s.total_tasks) || 0,
+          completed_tasks: Number(s.completed_tasks) || 0,
+        };
+      }
       return rows.map((r) => {
         const prof = r.manager_id ? profilesById[r.manager_id] : null;
+        const sm = summaryById[r.id];
         return {
           ...r,
           manager_name: prof?.full_name || prof?.email || null,
           manager_avatar: prof?.avatar_url || null,
+          total_tasks: sm?.total_tasks ?? 0,
+          completed_tasks: sm?.completed_tasks ?? 0,
         } as ProjectRow;
       });
     },
