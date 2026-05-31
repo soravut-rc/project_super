@@ -1,11 +1,11 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { Plus, List, GanttChartSquare } from "lucide-react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
@@ -29,6 +29,14 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type ProjectRow = {
   id: string;
@@ -38,11 +46,11 @@ type ProjectRow = {
   status: ProjectStatus;
   contract_value: number | null;
   manager_id: string | null;
+  start_date: string | null;
+  end_date: string | null;
   manager_name?: string | null;
   manager_avatar?: string | null;
 };
-
-
 
 export const Route = createFileRoute("/_app/projects/")({
   head: () => ({ meta: [{ title: "Projects — Atelier PM" }] }),
@@ -53,6 +61,9 @@ function ProjectsPage() {
   const { roles, user } = useAuth();
   const canCreate = roles.includes("admin") || roles.includes("head_pm");
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"list" | "timeline">("list");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [managerFilter, setManagerFilter] = useState<string>("all");
 
   const { data: projects, isLoading } = useQuery({
     queryKey: ["projects"],
@@ -64,7 +75,7 @@ function ProjectsPage() {
       if (error) throw error;
       const rows = (data ?? []) as any[];
       const ids = Array.from(new Set(rows.map((r) => r.manager_id).filter(Boolean))) as string[];
-      let profilesById: Record<string, { full_name: string | null; email: string | null; avatar_url: string | null }> = {};
+      const profilesById: Record<string, { full_name: string | null; email: string | null; avatar_url: string | null }> = {};
       if (ids.length > 0) {
         const { data: profs } = await supabase
           .from("profiles")
@@ -84,38 +95,94 @@ function ProjectsPage() {
           ...r,
           manager_name: prof?.full_name || prof?.email || null,
           manager_avatar: prof?.avatar_url || null,
-        };
+        } as ProjectRow;
       });
     },
   });
 
+  const allRows = (projects ?? []) as ProjectRow[];
+
+  const managerOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const r of allRows) {
+      if (r.manager_id && !seen.has(r.manager_id)) {
+        seen.set(r.manager_id, r.manager_name || "Manager");
+      }
+    }
+    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+  }, [allRows]);
+
+  const filteredRows = useMemo(() => {
+    return allRows.filter((r) => {
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (managerFilter === "__unassigned__") {
+        if (r.manager_id) return false;
+      } else if (managerFilter !== "all") {
+        if (r.manager_id !== managerFilter) return false;
+      }
+      return true;
+    });
+  }, [allRows, statusFilter, managerFilter]);
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-10">
-      <header className="flex items-end justify-between">
+    <div className="max-w-7xl mx-auto px-6 py-10">
+      <header className="flex items-end justify-between gap-4 flex-wrap">
         <div>
           <p className="text-xs text-muted-foreground">Portfolio</p>
           <h1 className="font-serif text-3xl mt-1">Projects</h1>
         </div>
-        {canCreate ? (
-          <Button size="sm" onClick={() => setOpen(true)}>
-            <Plus className="size-3.5" /> New project
-          </Button>
-        ) : (
-          <div className="text-xs text-muted-foreground">
-            Read-only · ask an admin to add projects
-          </div>
-        )}
+        <div className="flex items-center gap-3 flex-wrap">
+          <Select value={managerFilter} onValueChange={setManagerFilter}>
+            <SelectTrigger className="w-[200px] h-9">
+              <SelectValue placeholder="Filter by Manager" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Managers</SelectItem>
+              <SelectItem value="__unassigned__">⚠️ Unassigned</SelectItem>
+              {managerOptions.map((m) => (
+                <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-[170px] h-9">
+              <SelectValue placeholder="Filter by Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Statuses</SelectItem>
+              <SelectItem value="planning">Planning</SelectItem>
+              <SelectItem value="active">Active</SelectItem>
+              <SelectItem value="on_hold">On Hold</SelectItem>
+              <SelectItem value="completed">Completed</SelectItem>
+              <SelectItem value="cancelled">Cancelled</SelectItem>
+            </SelectContent>
+          </Select>
+          <Tabs value={view} onValueChange={(v) => setView(v as any)}>
+            <TabsList>
+              <TabsTrigger value="list"><List className="size-3.5 mr-1" />List</TabsTrigger>
+              <TabsTrigger value="timeline"><GanttChartSquare className="size-3.5 mr-1" />Timeline</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {canCreate ? (
+            <Button size="sm" onClick={() => setOpen(true)}>
+              <Plus className="size-3.5" /> New project
+            </Button>
+          ) : null}
+        </div>
       </header>
 
       <div className="mt-8">
-        <DataTable
-          columns={projectColumns}
-          data={(projects ?? []) as ProjectRow[]}
-          isLoading={isLoading}
-          emptyMessage="No projects yet."
-          pageSize={10}
-        />
+        {view === "list" ? (
+          <DataTable
+            columns={projectColumns}
+            data={filteredRows}
+            isLoading={isLoading}
+            emptyMessage="No projects match the current filters."
+            pageSize={10}
+          />
+        ) : (
+          <TimelineView rows={filteredRows} />
+        )}
       </div>
 
       {user && (
@@ -160,30 +227,7 @@ const projectColumns: ColumnDef<ProjectRow>[] = [
   {
     id: "manager",
     header: "Manager",
-    cell: ({ row }) => {
-      const r = row.original;
-      if (!r.manager_id) {
-        return (
-          <span className="inline-flex items-center rounded-full bg-destructive/15 text-destructive px-2 py-0.5 text-[10px] font-medium">
-            ⚠️ Unassigned
-          </span>
-        );
-      }
-      const name = r.manager_name || "Assigned";
-      const initials = name.split(/\s+/).map((s) => s[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
-      return (
-        <div className="flex items-center gap-2">
-          <div className="size-6 rounded-full bg-muted text-[10px] font-medium flex items-center justify-center overflow-hidden">
-            {r.manager_avatar ? (
-              <img src={r.manager_avatar} alt={name} className="size-full object-cover" />
-            ) : (
-              <span>{initials}</span>
-            )}
-          </div>
-          <span className="text-xs">{name}</span>
-        </div>
-      );
-    },
+    cell: ({ row }) => <ManagerInline row={row.original} />,
   },
   {
     accessorKey: "status",
@@ -196,7 +240,7 @@ const projectColumns: ColumnDef<ProjectRow>[] = [
     cell: ({ row }) => (
       <div className="text-right tabular-nums">
         {row.original.contract_value
-          ? `$${Number(row.original.contract_value).toLocaleString()}`
+          ? `฿${Number(row.original.contract_value).toLocaleString()}`
           : "—"}
       </div>
     ),
@@ -205,6 +249,176 @@ const projectColumns: ColumnDef<ProjectRow>[] = [
   },
 ];
 
+function ManagerInline({ row }: { row: ProjectRow }) {
+  if (!row.manager_id) {
+    return (
+      <span className="inline-flex items-center rounded-full bg-destructive/15 text-destructive px-2 py-0.5 text-[10px] font-medium">
+        ⚠️ Unassigned
+      </span>
+    );
+  }
+  const name = row.manager_name || "Assigned";
+  const initials = name.split(/\s+/).map((s) => s[0]).filter(Boolean).slice(0, 2).join("").toUpperCase();
+  return (
+    <div className="flex items-center gap-2">
+      <div className="size-6 rounded-full bg-muted text-[10px] font-medium flex items-center justify-center overflow-hidden">
+        {row.manager_avatar ? (
+          <img src={row.manager_avatar} alt={name} className="size-full object-cover" />
+        ) : (
+          <span>{initials}</span>
+        )}
+      </div>
+      <span className="text-xs">{name}</span>
+    </div>
+  );
+}
+
+// ------------------------- Timeline (Gantt) View -------------------------
+
+const STATUS_BAR_COLOR: Record<string, string> = {
+  planning: "bg-slate-400",
+  active: "bg-blue-500",
+  on_hold: "bg-amber-500",
+  completed: "bg-emerald-500",
+  cancelled: "bg-red-500",
+};
+
+function TimelineView({ rows }: { rows: ProjectRow[] }) {
+  const dated = rows.filter((r) => r.start_date && r.end_date);
+  const undated = rows.filter((r) => !r.start_date || !r.end_date);
+
+  const { months, minTime, totalDays } = useMemo(() => {
+    if (dated.length === 0) return { months: [] as { label: string; days: number }[], minTime: 0, totalDays: 0 };
+    let min = Infinity;
+    let max = -Infinity;
+    for (const r of dated) {
+      const s = new Date(`${r.start_date}T00:00:00`).getTime();
+      const e = new Date(`${r.end_date}T00:00:00`).getTime();
+      if (s < min) min = s;
+      if (e > max) max = e;
+    }
+    // Pad to month boundaries
+    const start = new Date(min);
+    start.setDate(1);
+    const end = new Date(max);
+    end.setMonth(end.getMonth() + 1, 1);
+    const months: { label: string; days: number }[] = [];
+    const cur = new Date(start);
+    while (cur < end) {
+      const next = new Date(cur);
+      next.setMonth(next.getMonth() + 1);
+      const days = Math.round((next.getTime() - cur.getTime()) / 86400000);
+      months.push({
+        label: cur.toLocaleString("en", { month: "short", year: "2-digit" }),
+        days,
+      });
+      cur.setMonth(cur.getMonth() + 1);
+    }
+    const totalDays = Math.round((end.getTime() - start.getTime()) / 86400000);
+    return { months, minTime: start.getTime(), totalDays };
+  }, [dated]);
+
+  if (rows.length === 0) {
+    return (
+      <div className="rounded-xl border bg-surface-muted/40 py-16 text-center text-sm text-muted-foreground">
+        No projects match the current filters.
+      </div>
+    );
+  }
+
+  const LEFT_W = 280;
+  const DAY_PX = 6;
+  const timelineW = totalDays * DAY_PX;
+
+  return (
+    <div className="rounded-xl border bg-card overflow-hidden">
+      <div className="overflow-x-auto">
+        <div style={{ minWidth: LEFT_W + timelineW }}>
+          {/* Header row */}
+          <div className="flex border-b bg-surface-muted/30 sticky top-0 z-10">
+            <div className="shrink-0 px-4 py-2 text-xs font-medium text-muted-foreground border-r" style={{ width: LEFT_W }}>
+              Project
+            </div>
+            <div className="flex" style={{ width: timelineW }}>
+              {months.map((m, i) => (
+                <div
+                  key={i}
+                  className="text-xs text-muted-foreground border-r px-2 py-2 text-center"
+                  style={{ width: m.days * DAY_PX }}
+                >
+                  {m.label}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Rows */}
+          {dated.map((r) => {
+            const s = new Date(`${r.start_date}T00:00:00`).getTime();
+            const e = new Date(`${r.end_date}T00:00:00`).getTime();
+            const offsetDays = Math.max(0, Math.round((s - minTime) / 86400000));
+            const durationDays = Math.max(1, Math.round((e - s) / 86400000) + 1);
+            const barColor = STATUS_BAR_COLOR[r.status] ?? "bg-slate-400";
+            return (
+              <div key={r.id} className="flex border-b hover:bg-muted/30 group">
+                <div className="shrink-0 px-4 py-3 border-r flex items-center gap-3" style={{ width: LEFT_W }}>
+                  <div className="min-w-0 flex-1">
+                    <Link
+                      to="/projects/$id"
+                      params={{ id: r.id }}
+                      className="text-sm font-medium hover:underline block truncate"
+                    >
+                      {r.name}
+                    </Link>
+                    <div className="flex items-center gap-2 mt-1">
+                      <StatusBadge status={r.status} />
+                      <ManagerInline row={r} />
+                    </div>
+                  </div>
+                </div>
+                <div className="relative" style={{ width: timelineW, height: 56 }}>
+                  <div
+                    className={`absolute top-1/2 -translate-y-1/2 h-6 rounded-md ${barColor} shadow-sm flex items-center px-2 text-[10px] font-medium text-white truncate`}
+                    style={{ left: offsetDays * DAY_PX, width: durationDays * DAY_PX }}
+                    title={`${r.start_date} → ${r.end_date}`}
+                  >
+                    {durationDays * DAY_PX > 50 ? `${r.start_date} → ${r.end_date}` : ""}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+
+          {/* Undated rows */}
+          {undated.map((r) => (
+            <div key={r.id} className="flex border-b hover:bg-muted/30">
+              <div className="shrink-0 px-4 py-3 border-r flex items-center gap-3" style={{ width: LEFT_W }}>
+                <div className="min-w-0 flex-1">
+                  <Link
+                    to="/projects/$id"
+                    params={{ id: r.id }}
+                    className="text-sm font-medium hover:underline block truncate"
+                  >
+                    {r.name}
+                  </Link>
+                  <div className="flex items-center gap-2 mt-1">
+                    <StatusBadge status={r.status} />
+                    <ManagerInline row={r} />
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center px-4 text-xs text-muted-foreground italic" style={{ width: Math.max(timelineW, 200), height: 56 }}>
+                Dates not set
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ------------------------- New Project Dialog -------------------------
 
 const projectSchema = z
   .object({
@@ -218,6 +432,7 @@ const projectSchema = z
       }),
     start_date: z.string().optional().or(z.literal("")),
     end_date: z.string().optional().or(z.literal("")),
+    manager_id: z.string().optional().or(z.literal("")),
   })
   .refine(
     (v) => !v.start_date || !v.end_date || v.start_date <= v.end_date,
@@ -244,7 +459,21 @@ function NewProjectDialog({
       contract_value: "",
       start_date: "",
       end_date: "",
+      manager_id: "",
     },
+  });
+
+  const { data: profiles = [] } = useQuery({
+    queryKey: ["profiles-list"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .order("full_name", { ascending: true });
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: open,
   });
 
   const create = useMutation({
@@ -255,6 +484,7 @@ function NewProjectDialog({
         contract_value: v.contract_value ? Number(v.contract_value) : 0,
         start_date: v.start_date || null,
         end_date: v.end_date || null,
+        manager_id: v.manager_id && v.manager_id !== "__none__" ? v.manager_id : null,
         created_by: userId,
         pm_owner: userId,
         code: "",
@@ -263,6 +493,7 @@ function NewProjectDialog({
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["project-summary-view"] });
       toast.success("Project created");
       form.reset();
       onOpenChange(false);
@@ -346,10 +577,38 @@ function NewProjectDialog({
             </div>
             <FormField
               control={form.control}
+              name="manager_id"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Project Manager</FormLabel>
+                  <Select
+                    value={field.value || "__none__"}
+                    onValueChange={(v) => field.onChange(v === "__none__" ? "" : v)}
+                  >
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Select a manager" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="__none__">— Unassigned —</SelectItem>
+                      {profiles.map((p: any) => (
+                        <SelectItem key={p.id} value={p.id}>
+                          {p.full_name || p.email || p.id}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+            <FormField
+              control={form.control}
               name="contract_value"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Contract value (USD)</FormLabel>
+                  <FormLabel>Contract value (THB)</FormLabel>
                   <FormControl>
                     <Input type="number" min={0} placeholder="0" {...field} />
                   </FormControl>

@@ -278,6 +278,8 @@ function ProjectDetail() {
         currentStatus={project?.status ?? "planning"}
         currentName={project?.name ?? ""}
         currentManagerId={(project as any)?.manager_id ?? null}
+        currentStartDate={(project as any)?.start_date ?? null}
+        currentEndDate={(project as any)?.end_date ?? null}
       />
     </div>
   );
@@ -298,6 +300,8 @@ function ProjectSettingsDialog({
   currentStatus,
   currentName,
   currentManagerId,
+  currentStartDate,
+  currentEndDate,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
@@ -305,15 +309,21 @@ function ProjectSettingsDialog({
   currentStatus: string;
   currentName: string;
   currentManagerId: string | null;
+  currentStartDate: string | null;
+  currentEndDate: string | null;
 }) {
   const qc = useQueryClient();
   const [status, setStatus] = useState(currentStatus);
   const [managerId, setManagerId] = useState<string>(currentManagerId ?? "__none__");
+  const [startDate, setStartDate] = useState<Date | undefined>(currentStartDate ? new Date(`${currentStartDate}T00:00:00`) : undefined);
+  const [endDate, setEndDate] = useState<Date | undefined>(currentEndDate ? new Date(`${currentEndDate}T00:00:00`) : undefined);
 
   useEffect(() => {
     setStatus(currentStatus);
     setManagerId(currentManagerId ?? "__none__");
-  }, [currentStatus, currentManagerId, open]);
+    setStartDate(currentStartDate ? new Date(`${currentStartDate}T00:00:00`) : undefined);
+    setEndDate(currentEndDate ? new Date(`${currentEndDate}T00:00:00`) : undefined);
+  }, [currentStatus, currentManagerId, currentStartDate, currentEndDate, open]);
 
   const { data: profiles = [] } = useQuery({
     queryKey: ["profiles-list"],
@@ -335,6 +345,8 @@ function ProjectSettingsDialog({
         .update({
           status: status as any,
           manager_id: managerId === "__none__" ? null : managerId,
+          start_date: startDate ? toISODate(startDate) : null,
+          end_date: endDate ? toISODate(endDate) : null,
         } as any)
         .eq("id", projectId);
       if (error) throw error;
@@ -387,6 +399,36 @@ function ProjectSettingsDialog({
                 ))}
               </SelectContent>
             </Select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Start date</label>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" className={cn("w-full justify-start text-left font-normal", !startDate && "text-muted-foreground")}>
+                    <CalendarIcon className="mr-2 size-4" />
+                    {startDate ? format(startDate, "PPP") : <span>Pick date</span>}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar mode="single" selected={startDate} onSelect={setStartDate} initialFocus className={cn("p-3 pointer-events-auto")} />
+                </PopoverContent>
+              </Popover>
+            </div>
+            <div className="space-y-2">
+              <label className="text-sm font-medium">End date</label>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button variant="outline" className={cn("w-full justify-start text-left font-normal", !endDate && "text-muted-foreground")}>
+                    <CalendarIcon className="mr-2 size-4" />
+                    {endDate ? format(endDate, "PPP") : <span>Pick date</span>}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0" align="start">
+                  <Calendar mode="single" selected={endDate} onSelect={setEndDate} initialFocus className={cn("p-3 pointer-events-auto")} />
+                </PopoverContent>
+              </Popover>
+            </div>
           </div>
         </div>
         <DialogFooter>
