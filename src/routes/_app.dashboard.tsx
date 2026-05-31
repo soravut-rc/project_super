@@ -93,13 +93,32 @@ function Dashboard() {
 
   const allRows = data ?? [];
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [managerFilter, setManagerFilter] = useState<string>("all");
+
+  const managerOptions = useMemo(() => {
+    const seen = new Map<string, string>();
+    for (const pid of Object.keys(managerMap)) {
+      const e = managerMap[pid];
+      if (e?.manager_id) {
+        const name = e.profile?.full_name || e.profile?.email || "Manager";
+        if (!seen.has(e.manager_id)) seen.set(e.manager_id, name);
+      }
+    }
+    return Array.from(seen.entries()).map(([id, name]) => ({ id, name }));
+  }, [managerMap]);
 
   const rows = useMemo(() => {
-    if (statusFilter === "all") return allRows;
-    return allRows.filter(
-      (r) => String(r.project_status ?? "").toLowerCase() === statusFilter,
-    );
-  }, [allRows, statusFilter]);
+    return allRows.filter((r) => {
+      if (statusFilter !== "all" && String(r.project_status ?? "").toLowerCase() !== statusFilter) return false;
+      if (managerFilter !== "all") {
+        const mid = managerMap[r.project_id]?.manager_id ?? null;
+        if (managerFilter === "__unassigned__") {
+          if (mid) return false;
+        } else if (mid !== managerFilter) return false;
+      }
+      return true;
+    });
+  }, [allRows, statusFilter, managerFilter, managerMap]);
 
   const activeCount = rows.filter(
     (r) => !["completed", "cancelled", "archived"].includes(String(r.project_status ?? "").toLowerCase()),
