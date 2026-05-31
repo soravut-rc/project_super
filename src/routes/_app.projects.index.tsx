@@ -62,9 +62,33 @@ function ProjectsPage() {
         .select("*")
         .order("created_at", { ascending: false });
       if (error) throw error;
-      return data;
+      const rows = (data ?? []) as any[];
+      const ids = Array.from(new Set(rows.map((r) => r.manager_id).filter(Boolean))) as string[];
+      let profilesById: Record<string, { full_name: string | null; email: string | null; avatar_url: string | null }> = {};
+      if (ids.length > 0) {
+        const { data: profs } = await supabase
+          .from("profiles")
+          .select("id, full_name, email, avatar_url")
+          .in("id", ids);
+        for (const p of profs ?? []) {
+          profilesById[(p as any).id] = {
+            full_name: (p as any).full_name,
+            email: (p as any).email,
+            avatar_url: (p as any).avatar_url,
+          };
+        }
+      }
+      return rows.map((r) => {
+        const prof = r.manager_id ? profilesById[r.manager_id] : null;
+        return {
+          ...r,
+          manager_name: prof?.full_name || prof?.email || null,
+          manager_avatar: prof?.avatar_url || null,
+        };
+      });
     },
   });
+
 
   return (
     <div className="max-w-6xl mx-auto px-6 py-10">
