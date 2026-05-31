@@ -164,6 +164,18 @@ function Dashboard() {
         </div>
         <div className="flex items-center gap-3">
           <p className="text-xs text-muted-foreground">{rows.length} projects in view</p>
+          <Select value={managerFilter} onValueChange={setManagerFilter}>
+            <SelectTrigger className="w-[200px] h-9">
+              <SelectValue placeholder="Filter by Manager" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Managers</SelectItem>
+              <SelectItem value="__unassigned__">⚠️ Unassigned</SelectItem>
+              {managerOptions.map((m) => (
+                <SelectItem key={m.id} value={m.id}>{m.name}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Select value={statusFilter} onValueChange={setStatusFilter}>
             <SelectTrigger className="w-[180px] h-9">
               <SelectValue placeholder="Filter by Status" />
