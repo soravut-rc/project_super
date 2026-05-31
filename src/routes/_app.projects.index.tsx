@@ -37,7 +37,11 @@ type ProjectRow = {
   customer: string | null;
   status: ProjectStatus;
   contract_value: number | null;
+  manager_id: string | null;
+  manager_name?: string | null;
+  manager_avatar?: string | null;
 };
+
 
 
 export const Route = createFileRoute("/_app/projects/")({
