@@ -45,6 +45,8 @@ type ProjectRow = {
   end_date: string | null;
   manager_name?: string | null;
   manager_avatar?: string | null;
+  total_tasks?: number;
+  completed_tasks?: number;
 };
 
 export const Route = createFileRoute("/_app/projects/")({
