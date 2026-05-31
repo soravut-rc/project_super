@@ -297,25 +297,45 @@ function ProjectSettingsDialog({
   projectId,
   currentStatus,
   currentName,
+  currentManagerId,
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   projectId: string;
   currentStatus: string;
   currentName: string;
+  currentManagerId: string | null;
 }) {
   const qc = useQueryClient();
   const [status, setStatus] = useState(currentStatus);
+  const [managerId, setManagerId] = useState<string>(currentManagerId ?? "__none__");
 
   useEffect(() => {
     setStatus(currentStatus);
-  }, [currentStatus, open]);
+    setManagerId(currentManagerId ?? "__none__");
+  }, [currentStatus, currentManagerId, open]);
+
+  const { data: profiles = [] } = useQuery({
+    queryKey: ["profiles-list"],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .order("full_name", { ascending: true });
+      if (error) throw error;
+      return data ?? [];
+    },
+    enabled: open,
+  });
 
   const save = useMutation({
-    mutationFn: async (newStatus: string) => {
+    mutationFn: async () => {
       const { error } = await supabase
         .from("projects")
-        .update({ status: newStatus as any })
+        .update({
+          status: status as any,
+          manager_id: managerId === "__none__" ? null : managerId,
+        } as any)
         .eq("id", projectId);
       if (error) throw error;
     },
@@ -336,26 +356,44 @@ function ProjectSettingsDialog({
           <DialogTitle>Project Settings</DialogTitle>
           <DialogDescription>{currentName}</DialogDescription>
         </DialogHeader>
-        <div className="space-y-2">
-          <label className="text-sm font-medium">Status</label>
-          <Select value={status} onValueChange={setStatus}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {PROJECT_STATUSES.map((s) => (
-                <SelectItem key={s.value} value={s.value}>
-                  {s.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Status</label>
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PROJECT_STATUSES.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-2">
+            <label className="text-sm font-medium">Project Manager</label>
+            <Select value={managerId} onValueChange={setManagerId}>
+              <SelectTrigger>
+                <SelectValue placeholder="Select a manager" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">— Unassigned —</SelectItem>
+                {profiles.map((p: any) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.full_name || p.email || p.id}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button onClick={() => save.mutate(status)} disabled={save.isPending}>
+          <Button onClick={() => save.mutate()} disabled={save.isPending}>
             {save.isPending ? "Saving…" : "Save"}
           </Button>
         </DialogFooter>
