@@ -108,6 +108,66 @@ export type Database = {
           },
         ]
       }
+      project_risks: {
+        Row: {
+          category: string | null
+          created_at: string | null
+          due_date: string | null
+          id: string
+          impact: number
+          mitigation_plan: string | null
+          owner_id: string | null
+          probability: number
+          project_id: string
+          status: string | null
+          title: string
+          updated_at: string | null
+        }
+        Insert: {
+          category?: string | null
+          created_at?: string | null
+          due_date?: string | null
+          id?: string
+          impact: number
+          mitigation_plan?: string | null
+          owner_id?: string | null
+          probability: number
+          project_id: string
+          status?: string | null
+          title: string
+          updated_at?: string | null
+        }
+        Update: {
+          category?: string | null
+          created_at?: string | null
+          due_date?: string | null
+          id?: string
+          impact?: number
+          mitigation_plan?: string | null
+          owner_id?: string | null
+          probability?: number
+          project_id?: string
+          status?: string | null
+          title?: string
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_risks_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "project_summary_view"
+            referencedColumns: ["project_id"]
+          },
+          {
+            foreignKeyName: "project_risks_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       projects: {
         Row: {
           code: string
@@ -360,6 +420,31 @@ export type Database = {
           total_unplanned_spent?: never
         }
         Relationships: []
+      }
+      risk_heatmap_data: {
+        Row: {
+          impact: number | null
+          probability: number | null
+          project_id: string | null
+          score: number | null
+          total_risks: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_risks_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "project_summary_view"
+            referencedColumns: ["project_id"]
+          },
+          {
+            foreignKeyName: "project_risks_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
       }
     }
     Functions: {

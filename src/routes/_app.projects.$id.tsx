@@ -26,6 +26,7 @@ import { ALL_PRIORITIES } from "@/lib/status";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
 import { GanttBoard } from "@/components/gantt/GanttBoard";
 import { CostSheet } from "@/components/costs/CostSheet";
+import { RiskRegister } from "@/components/risks/RiskRegister";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SubtaskChecklist } from "@/components/subtasks/SubtaskChecklist";
 import {
@@ -238,6 +239,7 @@ function ProjectDetail() {
             <TabsTrigger value="kanban">Kanban</TabsTrigger>
             <TabsTrigger value="gantt">Timeline</TabsTrigger>
             <TabsTrigger value="costs">Cost Sheet</TabsTrigger>
+            <TabsTrigger value="risks">Risks</TabsTrigger>
           </TabsList>
           <TabsContent value="kanban" className="mt-4">
             <KanbanBoard
@@ -251,6 +253,9 @@ function ProjectDetail() {
           </TabsContent>
           <TabsContent value="costs" className="mt-4">
             <CostSheet projectId={id} />
+          </TabsContent>
+          <TabsContent value="risks" className="mt-4">
+            <RiskRegister projectId={id} />
           </TabsContent>
         </Tabs>
       </div>
