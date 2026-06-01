@@ -26,6 +26,7 @@ import { ALL_PRIORITIES } from "@/lib/status";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
 import { GanttBoard } from "@/components/gantt/GanttBoard";
 import { CostSheet } from "@/components/costs/CostSheet";
+import { RiskRegister } from "@/components/risks/RiskRegister";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SubtaskChecklist } from "@/components/subtasks/SubtaskChecklist";
 import {
