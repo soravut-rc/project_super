@@ -216,8 +216,30 @@ export function GanttBoard({ projectId }: { projectId: string }) {
         };
       });
 
-    return [...taskRows, ...issueRows];
-  }, [tasks, deps, issues]);
+    const riskRows = risks
+      .filter((r) => r.due_date)
+      .map<GanttTask>((r) => {
+        const d = new Date(`${r.due_date}T00:00:00`);
+        const sev = riskSeverity((r.probability ?? 0) * (r.impact ?? 0));
+        return {
+          id: `${RISK_PREFIX}${r.id}`,
+          name: `⚠️ ${r.title}`,
+          start: d,
+          end: d,
+          type: "milestone",
+          progress: 0,
+          isDisabled: true,
+          styles: {
+            backgroundColor: sev.color,
+            backgroundSelectedColor: sev.color,
+            progressColor: sev.color,
+            progressSelectedColor: sev.color,
+          },
+        };
+      });
+
+    return [...taskRows, ...issueRows, ...riskRows];
+  }, [tasks, deps, issues, risks]);
 
   const persistDates = useMutation({
     mutationFn: async (v: DateMove) => {
