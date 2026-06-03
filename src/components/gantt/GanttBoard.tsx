@@ -271,13 +271,25 @@ export function GanttBoard({ projectId }: { projectId: string }) {
   });
 
   function handleDateChange(task: GanttTask) {
-    if (task.id.startsWith(ISSUE_PREFIX)) return;
+    if (task.id.startsWith(ISSUE_PREFIX) || task.id.startsWith(RISK_PREFIX)) return;
     persistDates.mutate({
       taskId: task.id,
       start_date: toISODate(task.start),
       end_date: toISODate(task.end),
     });
   }
+
+  const issueById = useMemo(() => {
+    const m = new Map<string, DbIssue>();
+    for (const i of issues) m.set(i.id, i);
+    return m;
+  }, [issues]);
+
+  const riskById = useMemo(() => {
+    const m = new Map<string, DbRisk>();
+    for (const r of risks) m.set(r.id, r);
+    return m;
+  }, [risks]);
 
   const issueById = useMemo(() => {
     const m = new Map<string, DbIssue>();
