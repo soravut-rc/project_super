@@ -409,7 +409,14 @@ export function GanttBoard({ projectId }: { projectId: string }) {
             className="inline-block size-2.5 rotate-45"
             style={{ backgroundColor: "#dc2626" }}
           />
-          <span>Open issue (due date) 🚩</span>
+          <span>Open issue 🚩</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span
+            className="inline-block size-2.5 rotate-45"
+            style={{ backgroundColor: "#f59e0b" }}
+          />
+          <span>Active risk ⚠️</span>
         </div>
       </div>
       <div className="rounded-xl border bg-card overflow-x-auto">
