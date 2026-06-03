@@ -146,13 +146,13 @@ export function GanttBoard({ projectId }: { projectId: string }) {
   );
 
   const { data: profiles = [] } = useQuery<Profile[]>({
-    queryKey: ["gantt-issue-assignees", projectId, assigneeIds],
-    enabled: assigneeIds.length > 0,
+    queryKey: ["gantt-people", projectId, peopleIds],
+    enabled: peopleIds.length > 0,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("profiles")
         .select("id, full_name, email")
-        .in("id", assigneeIds);
+        .in("id", peopleIds);
       if (error) throw error;
       return (data ?? []) as Profile[];
     },
