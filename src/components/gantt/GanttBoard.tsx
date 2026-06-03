@@ -119,9 +119,30 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     },
   });
 
-  const assigneeIds = useMemo(
-    () => Array.from(new Set(issues.map((i) => i.assignee_id).filter(Boolean))) as string[],
-    [issues],
+  const { data: risks = [] } = useQuery<DbRisk[]>({
+    queryKey: risksKey,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("project_risks")
+        .select("id, title, category, probability, impact, status, due_date, owner_id, mitigation_plan")
+        .eq("project_id", projectId)
+        .in("status", ["Open", "Mitigating"]);
+      if (error) throw error;
+      return ((data ?? []) as DbRisk[]).filter(
+        (r) => (r.probability ?? 0) * (r.impact ?? 0) >= 5,
+      );
+    },
+  });
+
+  const peopleIds = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...issues.map((i) => i.assignee_id),
+          ...risks.map((r) => r.owner_id),
+        ].filter(Boolean)),
+      ) as string[],
+    [issues, risks],
   );
 
   const { data: profiles = [] } = useQuery<Profile[]>({
