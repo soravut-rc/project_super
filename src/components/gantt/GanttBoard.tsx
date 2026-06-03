@@ -27,6 +27,18 @@ type DbIssue = {
   assignee_id: string | null;
 };
 
+type DbRisk = {
+  id: string;
+  title: string;
+  category: string | null;
+  probability: number;
+  impact: number;
+  status: string;
+  due_date: string | null;
+  owner_id: string | null;
+  mitigation_plan: string | null;
+};
+
 type Profile = { id: string; full_name: string | null; email: string | null };
 
 type DateMove = {
@@ -43,6 +55,7 @@ function toISODate(d: Date) {
 }
 
 const ISSUE_PREFIX = "issue::";
+const RISK_PREFIX = "risk::";
 
 const SEVERITY_COLOR: Record<string, string> = {
   Blocker: "#7f1d1d",
@@ -50,6 +63,13 @@ const SEVERITY_COLOR: Record<string, string> = {
   Medium: "#f59e0b",
   Low: "#0ea5e9",
 };
+
+function riskSeverity(score: number): { label: string; color: string } {
+  if (score >= 15) return { label: "Critical", color: "#dc2626" };
+  if (score >= 10) return { label: "High", color: "#ea580c" };
+  if (score >= 5) return { label: "Medium", color: "#f59e0b" };
+  return { label: "Low", color: "#16a34a" };
+}
 
 export function GanttBoard({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
