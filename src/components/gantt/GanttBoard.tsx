@@ -18,24 +18,44 @@ type DbTask = {
 
 type Dep = { task_id: string; depends_on_task_id: string };
 
+type DbIssue = {
+  id: string;
+  title: string;
+  severity: string;
+  status: string;
+  due_date: string | null;
+  assignee_id: string | null;
+};
+
+type Profile = { id: string; full_name: string | null; email: string | null };
+
 type DateMove = {
   taskId: string;
-  start_date: string; // YYYY-MM-DD
-  end_date: string; // YYYY-MM-DD
+  start_date: string;
+  end_date: string;
 };
 
 function toISODate(d: Date) {
-  // local-date safe (no UTC shift)
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, "0");
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
 
+const ISSUE_PREFIX = "issue::";
+
+const SEVERITY_COLOR: Record<string, string> = {
+  Blocker: "#7f1d1d",
+  High: "#dc2626",
+  Medium: "#f59e0b",
+  Low: "#0ea5e9",
+};
+
 export function GanttBoard({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
   const tasksKey = ["gantt-tasks", projectId] as const;
   const depsKey = ["gantt-deps", projectId] as const;
+  const issuesKey = ["gantt-issues", projectId] as const;
 
   const { data: tasks = [], isLoading } = useQuery<DbTask[]>({
     queryKey: tasksKey,
@@ -65,13 +85,50 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     },
   });
 
+  const { data: issues = [] } = useQuery<DbIssue[]>({
+    queryKey: issuesKey,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("project_issues")
+        .select("id, title, severity, status, due_date, assignee_id")
+        .eq("project_id", projectId)
+        .neq("status", "Closed");
+      if (error) throw error;
+      return (data ?? []) as DbIssue[];
+    },
+  });
+
+  const assigneeIds = useMemo(
+    () => Array.from(new Set(issues.map((i) => i.assignee_id).filter(Boolean))) as string[],
+    [issues],
+  );
+
+  const { data: profiles = [] } = useQuery<Profile[]>({
+    queryKey: ["gantt-issue-assignees", projectId, assigneeIds],
+    enabled: assigneeIds.length > 0,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("id, full_name, email")
+        .in("id", assigneeIds);
+      if (error) throw error;
+      return (data ?? []) as Profile[];
+    },
+  });
+
+  const profileById = useMemo(() => {
+    const m = new Map<string, Profile>();
+    for (const p of profiles) m.set(p.id, p);
+    return m;
+  }, [profiles]);
+
   const ganttTasks: GanttTask[] = useMemo(() => {
     const depMap = new Map<string, string[]>();
     for (const d of deps) {
       if (!depMap.has(d.task_id)) depMap.set(d.task_id, []);
       depMap.get(d.task_id)!.push(d.depends_on_task_id);
     }
-    return tasks
+    const taskRows = tasks
       .filter((t) => t.start_date && t.end_date)
       .map<GanttTask>((t) => {
         const start = new Date(`${t.start_date}T00:00:00`);
@@ -80,9 +137,10 @@ export function GanttBoard({ projectId }: { projectId: string }) {
           id: t.id,
           name: t.title,
           start,
-          end: end.getTime() <= start.getTime()
-            ? new Date(start.getTime() + 24 * 60 * 60 * 1000)
-            : end,
+          end:
+            end.getTime() <= start.getTime()
+              ? new Date(start.getTime() + 24 * 60 * 60 * 1000)
+              : end,
           type: "task",
           progress: t.progress ?? 0,
           dependencies: depMap.get(t.id) ?? [],
@@ -93,7 +151,31 @@ export function GanttBoard({ projectId }: { projectId: string }) {
           },
         };
       });
-  }, [tasks, deps]);
+
+    const issueRows = issues
+      .filter((i) => i.due_date)
+      .map<GanttTask>((i) => {
+        const d = new Date(`${i.due_date}T00:00:00`);
+        const color = SEVERITY_COLOR[i.severity] ?? "#dc2626";
+        return {
+          id: `${ISSUE_PREFIX}${i.id}`,
+          name: `🚩 ${i.title}`,
+          start: d,
+          end: d,
+          type: "milestone",
+          progress: 0,
+          isDisabled: true,
+          styles: {
+            backgroundColor: color,
+            backgroundSelectedColor: color,
+            progressColor: color,
+            progressSelectedColor: color,
+          },
+        };
+      });
+
+    return [...taskRows, ...issueRows];
+  }, [tasks, deps, issues]);
 
   const persistDates = useMutation({
     mutationFn: async (v: DateMove) => {
@@ -125,12 +207,19 @@ export function GanttBoard({ projectId }: { projectId: string }) {
   });
 
   function handleDateChange(task: GanttTask) {
+    if (task.id.startsWith(ISSUE_PREFIX)) return;
     persistDates.mutate({
       taskId: task.id,
       start_date: toISODate(task.start),
       end_date: toISODate(task.end),
     });
   }
+
+  const issueById = useMemo(() => {
+    const m = new Map<string, DbIssue>();
+    for (const i of issues) m.set(i.id, i);
+    return m;
+  }, [issues]);
 
   if (isLoading) {
     return (
@@ -151,19 +240,73 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     );
   }
 
+  const TooltipContent = ({ task }: { task: GanttTask; fontSize: string; fontFamily: string }) => {
+    if (task.id.startsWith(ISSUE_PREFIX)) {
+      const issue = issueById.get(task.id.slice(ISSUE_PREFIX.length));
+      if (!issue) return null;
+      const assignee = issue.assignee_id ? profileById.get(issue.assignee_id) : null;
+      const assigneeName = assignee?.full_name || assignee?.email || "Unassigned";
+      return (
+        <div className="rounded-md border bg-popover text-popover-foreground px-3 py-2 text-xs shadow-md max-w-xs">
+          <div className="font-semibold flex items-center gap-1.5">
+            <span>🚩</span>
+            <span>{issue.title}</span>
+          </div>
+          <div className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+            <span className="text-muted-foreground">Severity</span>
+            <span style={{ color: SEVERITY_COLOR[issue.severity] ?? "#dc2626" }}>
+              {issue.severity}
+            </span>
+            <span className="text-muted-foreground">Status</span>
+            <span>{issue.status}</span>
+            <span className="text-muted-foreground">Due</span>
+            <span>{issue.due_date}</span>
+            <span className="text-muted-foreground">Assignee</span>
+            <span>{assigneeName}</span>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div className="rounded-md border bg-popover text-popover-foreground px-3 py-2 text-xs shadow-md">
+        <div className="font-semibold">{task.name}</div>
+        <div className="text-[11px] text-muted-foreground mt-0.5">
+          {toISODate(task.start)} → {toISODate(task.end)}
+        </div>
+        <div className="text-[11px] mt-0.5">Progress: {task.progress}%</div>
+      </div>
+    );
+  };
+
   return (
-    <div className="rounded-xl border bg-card overflow-x-auto">
-      <Gantt
-        tasks={ganttTasks}
-        viewMode={ViewMode.Week}
-        onDateChange={handleDateChange}
-        listCellWidth=""
-        columnWidth={60}
-        barCornerRadius={4}
-        rowHeight={40}
-        fontFamily="inherit"
-        fontSize="12"
-      />
+    <div className="space-y-3">
+      <div className="flex items-center gap-4 text-xs text-muted-foreground">
+        <div className="flex items-center gap-1.5">
+          <span className="inline-block h-2.5 w-6 rounded-sm bg-primary/70" />
+          <span>Task</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span
+            className="inline-block size-2.5 rotate-45"
+            style={{ backgroundColor: "#dc2626" }}
+          />
+          <span>Open issue (due date) 🚩</span>
+        </div>
+      </div>
+      <div className="rounded-xl border bg-card overflow-x-auto">
+        <Gantt
+          tasks={ganttTasks}
+          viewMode={ViewMode.Week}
+          onDateChange={handleDateChange}
+          listCellWidth=""
+          columnWidth={60}
+          barCornerRadius={4}
+          rowHeight={40}
+          fontFamily="inherit"
+          fontSize="12"
+          TooltipContent={TooltipContent}
+        />
+      </div>
     </div>
   );
 }
