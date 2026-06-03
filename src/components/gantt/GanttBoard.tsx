@@ -27,6 +27,18 @@ type DbIssue = {
   assignee_id: string | null;
 };
 
+type DbRisk = {
+  id: string;
+  title: string;
+  category: string | null;
+  probability: number;
+  impact: number;
+  status: string;
+  due_date: string | null;
+  owner_id: string | null;
+  mitigation_plan: string | null;
+};
+
 type Profile = { id: string; full_name: string | null; email: string | null };
 
 type DateMove = {
@@ -43,6 +55,7 @@ function toISODate(d: Date) {
 }
 
 const ISSUE_PREFIX = "issue::";
+const RISK_PREFIX = "risk::";
 
 const SEVERITY_COLOR: Record<string, string> = {
   Blocker: "#7f1d1d",
@@ -51,11 +64,19 @@ const SEVERITY_COLOR: Record<string, string> = {
   Low: "#0ea5e9",
 };
 
+function riskSeverity(score: number): { label: string; color: string } {
+  if (score >= 15) return { label: "Critical", color: "#dc2626" };
+  if (score >= 10) return { label: "High", color: "#ea580c" };
+  if (score >= 5) return { label: "Medium", color: "#f59e0b" };
+  return { label: "Low", color: "#16a34a" };
+}
+
 export function GanttBoard({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
   const tasksKey = ["gantt-tasks", projectId] as const;
   const depsKey = ["gantt-deps", projectId] as const;
   const issuesKey = ["gantt-issues", projectId] as const;
+  const risksKey = ["gantt-risks", projectId] as const;
 
   const { data: tasks = [], isLoading } = useQuery<DbTask[]>({
     queryKey: tasksKey,
@@ -98,19 +119,40 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     },
   });
 
-  const assigneeIds = useMemo(
-    () => Array.from(new Set(issues.map((i) => i.assignee_id).filter(Boolean))) as string[],
-    [issues],
+  const { data: risks = [] } = useQuery<DbRisk[]>({
+    queryKey: risksKey,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("project_risks")
+        .select("id, title, category, probability, impact, status, due_date, owner_id, mitigation_plan")
+        .eq("project_id", projectId)
+        .in("status", ["Open", "Mitigating"]);
+      if (error) throw error;
+      return ((data ?? []) as DbRisk[]).filter(
+        (r) => (r.probability ?? 0) * (r.impact ?? 0) >= 5,
+      );
+    },
+  });
+
+  const peopleIds = useMemo(
+    () =>
+      Array.from(
+        new Set([
+          ...issues.map((i) => i.assignee_id),
+          ...risks.map((r) => r.owner_id),
+        ].filter(Boolean)),
+      ) as string[],
+    [issues, risks],
   );
 
   const { data: profiles = [] } = useQuery<Profile[]>({
-    queryKey: ["gantt-issue-assignees", projectId, assigneeIds],
-    enabled: assigneeIds.length > 0,
+    queryKey: ["gantt-people", projectId, peopleIds],
+    enabled: peopleIds.length > 0,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("profiles")
         .select("id, full_name, email")
-        .in("id", assigneeIds);
+        .in("id", peopleIds);
       if (error) throw error;
       return (data ?? []) as Profile[];
     },
@@ -174,8 +216,30 @@ export function GanttBoard({ projectId }: { projectId: string }) {
         };
       });
 
-    return [...taskRows, ...issueRows];
-  }, [tasks, deps, issues]);
+    const riskRows = risks
+      .filter((r) => r.due_date)
+      .map<GanttTask>((r) => {
+        const d = new Date(`${r.due_date}T00:00:00`);
+        const sev = riskSeverity((r.probability ?? 0) * (r.impact ?? 0));
+        return {
+          id: `${RISK_PREFIX}${r.id}`,
+          name: `⚠️ ${r.title}`,
+          start: d,
+          end: d,
+          type: "milestone",
+          progress: 0,
+          isDisabled: true,
+          styles: {
+            backgroundColor: sev.color,
+            backgroundSelectedColor: sev.color,
+            progressColor: sev.color,
+            progressSelectedColor: sev.color,
+          },
+        };
+      });
+
+    return [...taskRows, ...issueRows, ...riskRows];
+  }, [tasks, deps, issues, risks]);
 
   const persistDates = useMutation({
     mutationFn: async (v: DateMove) => {
@@ -207,7 +271,7 @@ export function GanttBoard({ projectId }: { projectId: string }) {
   });
 
   function handleDateChange(task: GanttTask) {
-    if (task.id.startsWith(ISSUE_PREFIX)) return;
+    if (task.id.startsWith(ISSUE_PREFIX) || task.id.startsWith(RISK_PREFIX)) return;
     persistDates.mutate({
       taskId: task.id,
       start_date: toISODate(task.start),
@@ -220,6 +284,13 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     for (const i of issues) m.set(i.id, i);
     return m;
   }, [issues]);
+
+  const riskById = useMemo(() => {
+    const m = new Map<string, DbRisk>();
+    for (const r of risks) m.set(r.id, r);
+    return m;
+  }, [risks]);
+
 
   if (isLoading) {
     return (
@@ -248,6 +319,7 @@ export function GanttBoard({ projectId }: { projectId: string }) {
       const assigneeName = assignee?.full_name || assignee?.email || "Unassigned";
       return (
         <div className="rounded-md border bg-popover text-popover-foreground px-3 py-2 text-xs shadow-md max-w-xs">
+          <div className="text-[10px] font-bold tracking-wider text-red-600">ISSUE</div>
           <div className="font-semibold flex items-center gap-1.5">
             <span>🚩</span>
             <span>{issue.title}</span>
@@ -263,6 +335,53 @@ export function GanttBoard({ projectId }: { projectId: string }) {
             <span>{issue.due_date}</span>
             <span className="text-muted-foreground">Assignee</span>
             <span>{assigneeName}</span>
+          </div>
+        </div>
+      );
+    }
+    if (task.id.startsWith(RISK_PREFIX)) {
+      const risk = riskById.get(task.id.slice(RISK_PREFIX.length));
+      if (!risk) return null;
+      const score = (risk.probability ?? 0) * (risk.impact ?? 0);
+      const sev = riskSeverity(score);
+      const owner = risk.owner_id ? profileById.get(risk.owner_id) : null;
+      const ownerName = owner?.full_name || owner?.email || "Unassigned";
+      const plan = risk.mitigation_plan ?? "";
+      const planSummary = plan.length > 140 ? `${plan.slice(0, 140)}…` : plan;
+      return (
+        <div className="rounded-md border bg-popover text-popover-foreground px-3 py-2 text-xs shadow-md max-w-xs">
+          <div className="text-[10px] font-bold tracking-wider" style={{ color: sev.color }}>
+            RISK
+          </div>
+          <div className="font-semibold flex items-center gap-1.5">
+            <span>⚠️</span>
+            <span>{risk.title}</span>
+          </div>
+          <div className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+            <span className="text-muted-foreground">Score</span>
+            <span>
+              <span
+                className="inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                style={{ backgroundColor: sev.color }}
+              >
+                {sev.label} · {score}
+              </span>
+              <span className="ml-1.5 text-muted-foreground">
+                (P{risk.probability} × I{risk.impact})
+              </span>
+            </span>
+            <span className="text-muted-foreground">Status</span>
+            <span>{risk.status}</span>
+            <span className="text-muted-foreground">Due</span>
+            <span>{risk.due_date}</span>
+            <span className="text-muted-foreground">Owner</span>
+            <span>{ownerName}</span>
+            {planSummary && (
+              <>
+                <span className="text-muted-foreground">Mitigation</span>
+                <span className="whitespace-pre-wrap">{planSummary}</span>
+              </>
+            )}
           </div>
         </div>
       );
@@ -290,7 +409,14 @@ export function GanttBoard({ projectId }: { projectId: string }) {
             className="inline-block size-2.5 rotate-45"
             style={{ backgroundColor: "#dc2626" }}
           />
-          <span>Open issue (due date) 🚩</span>
+          <span>Open issue 🚩</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span
+            className="inline-block size-2.5 rotate-45"
+            style={{ backgroundColor: "#f59e0b" }}
+          />
+          <span>Active risk ⚠️</span>
         </div>
       </div>
       <div className="rounded-xl border bg-card overflow-x-auto">
