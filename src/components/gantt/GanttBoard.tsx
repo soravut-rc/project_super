@@ -291,11 +291,6 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     return m;
   }, [risks]);
 
-  const issueById = useMemo(() => {
-    const m = new Map<string, DbIssue>();
-    for (const i of issues) m.set(i.id, i);
-    return m;
-  }, [issues]);
 
   if (isLoading) {
     return (
