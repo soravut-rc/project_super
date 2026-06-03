@@ -108,6 +108,69 @@ export type Database = {
           },
         ]
       }
+      project_issues: {
+        Row: {
+          assignee_id: string | null
+          created_at: string | null
+          defect_image_urls: string[] | null
+          description: string | null
+          due_date: string | null
+          id: string
+          project_id: string
+          reporter_id: string | null
+          resolved_image_urls: string[] | null
+          severity: string
+          status: string | null
+          title: string
+          updated_at: string | null
+        }
+        Insert: {
+          assignee_id?: string | null
+          created_at?: string | null
+          defect_image_urls?: string[] | null
+          description?: string | null
+          due_date?: string | null
+          id?: string
+          project_id: string
+          reporter_id?: string | null
+          resolved_image_urls?: string[] | null
+          severity: string
+          status?: string | null
+          title: string
+          updated_at?: string | null
+        }
+        Update: {
+          assignee_id?: string | null
+          created_at?: string | null
+          defect_image_urls?: string[] | null
+          description?: string | null
+          due_date?: string | null
+          id?: string
+          project_id?: string
+          reporter_id?: string | null
+          resolved_image_urls?: string[] | null
+          severity?: string
+          status?: string | null
+          title?: string
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_issues_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "project_summary_view"
+            referencedColumns: ["project_id"]
+          },
+          {
+            foreignKeyName: "project_issues_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       project_risks: {
         Row: {
           category: string | null
