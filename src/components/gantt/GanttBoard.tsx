@@ -319,6 +319,7 @@ export function GanttBoard({ projectId }: { projectId: string }) {
       const assigneeName = assignee?.full_name || assignee?.email || "Unassigned";
       return (
         <div className="rounded-md border bg-popover text-popover-foreground px-3 py-2 text-xs shadow-md max-w-xs">
+          <div className="text-[10px] font-bold tracking-wider text-red-600">ISSUE</div>
           <div className="font-semibold flex items-center gap-1.5">
             <span>🚩</span>
             <span>{issue.title}</span>
@@ -334,6 +335,53 @@ export function GanttBoard({ projectId }: { projectId: string }) {
             <span>{issue.due_date}</span>
             <span className="text-muted-foreground">Assignee</span>
             <span>{assigneeName}</span>
+          </div>
+        </div>
+      );
+    }
+    if (task.id.startsWith(RISK_PREFIX)) {
+      const risk = riskById.get(task.id.slice(RISK_PREFIX.length));
+      if (!risk) return null;
+      const score = (risk.probability ?? 0) * (risk.impact ?? 0);
+      const sev = riskSeverity(score);
+      const owner = risk.owner_id ? profileById.get(risk.owner_id) : null;
+      const ownerName = owner?.full_name || owner?.email || "Unassigned";
+      const plan = risk.mitigation_plan ?? "";
+      const planSummary = plan.length > 140 ? `${plan.slice(0, 140)}…` : plan;
+      return (
+        <div className="rounded-md border bg-popover text-popover-foreground px-3 py-2 text-xs shadow-md max-w-xs">
+          <div className="text-[10px] font-bold tracking-wider" style={{ color: sev.color }}>
+            RISK
+          </div>
+          <div className="font-semibold flex items-center gap-1.5">
+            <span>⚠️</span>
+            <span>{risk.title}</span>
+          </div>
+          <div className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+            <span className="text-muted-foreground">Score</span>
+            <span>
+              <span
+                className="inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                style={{ backgroundColor: sev.color }}
+              >
+                {sev.label} · {score}
+              </span>
+              <span className="ml-1.5 text-muted-foreground">
+                (P{risk.probability} × I{risk.impact})
+              </span>
+            </span>
+            <span className="text-muted-foreground">Status</span>
+            <span>{risk.status}</span>
+            <span className="text-muted-foreground">Due</span>
+            <span>{risk.due_date}</span>
+            <span className="text-muted-foreground">Owner</span>
+            <span>{ownerName}</span>
+            {planSummary && (
+              <>
+                <span className="text-muted-foreground">Mitigation</span>
+                <span className="whitespace-pre-wrap">{planSummary}</span>
+              </>
+            )}
           </div>
         </div>
       );
