@@ -76,6 +76,7 @@ export function GanttBoard({ projectId }: { projectId: string }) {
   const tasksKey = ["gantt-tasks", projectId] as const;
   const depsKey = ["gantt-deps", projectId] as const;
   const issuesKey = ["gantt-issues", projectId] as const;
+  const risksKey = ["gantt-risks", projectId] as const;
 
   const { data: tasks = [], isLoading } = useQuery<DbTask[]>({
     queryKey: tasksKey,
