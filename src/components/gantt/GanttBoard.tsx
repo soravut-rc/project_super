@@ -886,6 +886,4 @@ export function GanttBoard({ projectId }: { projectId: string }) {
   );
 }
 
-// Silence unused warning for the optimistic update helper retained for future drag support
-void updateMutationPlaceholder;
-function updateMutationPlaceholder() {}
+
