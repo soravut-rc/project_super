@@ -136,6 +136,7 @@ export function TaskFormDialog({
   parentTaskId = null,
   defaults,
   titleLabel,
+  lockDates = false,
 }: Props) {
   const qc = useQueryClient();
 
