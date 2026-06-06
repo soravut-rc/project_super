@@ -465,34 +465,48 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     return m;
   }, [tree]);
 
-  // ---- Horizontal drag (date shift) ------------------------------------
-  const [hDrag, setHDrag] = useState<{ id: string; deltaDays: number } | null>(
-    null,
-  );
+  // ---- Horizontal drag: move bar, or resize left/right edge --------------
+  type HMode = "move" | "resize-l" | "resize-r";
+  const [hDrag, setHDrag] = useState<{
+    id: string;
+    mode: HMode;
+    deltaDays: number;
+  } | null>(null);
   const hDragRef = useRef<{
     id: string;
+    mode: HMode;
     startX: number;
     ids: string[];
   } | null>(null);
 
-  const onBarPointerDown = (e: React.PointerEvent, task: TreeNode) => {
+  const startHDrag = (
+    e: React.PointerEvent,
+    task: TreeNode,
+    mode: HMode,
+  ) => {
     if (!task.start_date || !task.end_date) return;
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    hDragRef.current = {
-      id: task.id,
-      startX: e.clientX,
-      ids: descendantsMap.get(task.id) ?? [task.id],
-    };
-    setHDrag({ id: task.id, deltaDays: 0 });
+    // Only "move" cascades to descendants; resizing only affects this bar.
+    const ids =
+      mode === "move" ? (descendantsMap.get(task.id) ?? [task.id]) : [task.id];
+    hDragRef.current = { id: task.id, mode, startX: e.clientX, ids };
+    setHDrag({ id: task.id, mode, deltaDays: 0 });
   };
+
+  const onBarPointerDown = (e: React.PointerEvent, task: TreeNode) =>
+    startHDrag(e, task, "move");
+  const onResizeLeftDown = (e: React.PointerEvent, task: TreeNode) =>
+    startHDrag(e, task, "resize-l");
+  const onResizeRightDown = (e: React.PointerEvent, task: TreeNode) =>
+    startHDrag(e, task, "resize-r");
 
   const onBarPointerMove = (e: React.PointerEvent) => {
     const s = hDragRef.current;
     if (!s) return;
     const deltaDays = Math.round((e.clientX - s.startX) / dayWidth);
-    setHDrag({ id: s.id, deltaDays });
+    setHDrag({ id: s.id, mode: s.mode, deltaDays });
   };
 
   const onBarPointerUp = (e: React.PointerEvent) => {
@@ -512,10 +526,22 @@ export function GanttBoard({ projectId }: { projectId: string }) {
       const ns = parseDate(t.start_date);
       const ne = parseDate(t.end_date);
       if (!ns || !ne) continue;
+      let newStart = ns;
+      let newEnd = ne;
+      if (s.mode === "move") {
+        newStart = addDays(ns, deltaDays);
+        newEnd = addDays(ne, deltaDays);
+      } else if (s.mode === "resize-l") {
+        newStart = addDays(ns, deltaDays);
+        if (newStart > newEnd) newStart = newEnd;
+      } else {
+        newEnd = addDays(ne, deltaDays);
+        if (newEnd < newStart) newEnd = newStart;
+      }
       updates.push({
         id,
-        start_date: toISODate(addDays(ns, deltaDays)),
-        end_date: toISODate(addDays(ne, deltaDays)),
+        start_date: toISODate(newStart),
+        end_date: toISODate(newEnd),
       });
     }
     if (updates.length) updateDatesMutation.mutate(updates);
@@ -523,7 +549,9 @@ export function GanttBoard({ projectId }: { projectId: string }) {
 
   const draggingIds = useMemo(() => {
     if (!hDrag) return null;
-    return new Set(descendantsMap.get(hDrag.id) ?? [hDrag.id]);
+    if (hDrag.mode === "move")
+      return new Set(descendantsMap.get(hDrag.id) ?? [hDrag.id]);
+    return new Set([hDrag.id]);
   }, [hDrag, descendantsMap]);
 
   // ---- Vertical drag (top-level row reorder) ---------------------------
