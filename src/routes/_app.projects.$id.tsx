@@ -805,48 +805,84 @@ function TaskDetailDialog({
                   </div>
                 ) : (
                   <ul className="space-y-1">
-                    {childTasks.map((c) => (
-                      <li
-                        key={c.id}
-                        className="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs"
-                      >
-                        <span className="truncate font-medium flex-1 min-w-0">{c.title}</span>
-                        <span className="text-muted-foreground tabular-nums shrink-0">
-                          {c.start_date ?? "—"} → {c.end_date ?? "—"}
-                          {c.actual_end_date && (
-                            <span className="ml-2 text-emerald-600 dark:text-emerald-400">
-                              ✓ {c.actual_end_date}
-                            </span>
+                    {childTasks.map((c) => {
+                      const isDragging = dragChildId === c.id;
+                      const isOver = overChildId === c.id && dragChildId && dragChildId !== c.id;
+                      return (
+                        <li
+                          key={c.id}
+                          draggable
+                          onDragStart={(e) => {
+                            setDragChildId(c.id);
+                            e.dataTransfer.effectAllowed = "move";
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = "move";
+                            if (overChildId !== c.id) setOverChildId(c.id);
+                          }}
+                          onDragLeave={() => {
+                            if (overChildId === c.id) setOverChildId(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            handleChildDrop(c.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragChildId(null);
+                            setOverChildId(null);
+                          }}
+                          className={cn(
+                            "flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs bg-background transition",
+                            isDragging && "opacity-40",
+                            isOver && "border-primary border-t-2",
                           )}
-                        </span>
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="size-7 p-0"
-                            onClick={() => setEditingChild(c)}
-                            aria-label="Edit sub-task"
+                        >
+                          <span
+                            className="size-5 inline-flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing shrink-0"
+                            aria-label="Drag to reorder"
+                            title="Drag to reorder"
                           >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="size-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-                            onClick={() => {
-                              if (confirm(`Delete sub-task "${c.title}"?`)) {
-                                deleteChild.mutate(c.id);
-                              }
-                            }}
-                            aria-label="Delete sub-task"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
-                      </li>
-                    ))}
+                            <GripVertical className="size-3.5" />
+                          </span>
+                          <span className="truncate font-medium flex-1 min-w-0">{c.title}</span>
+                          <span className="text-muted-foreground tabular-nums shrink-0">
+                            {c.start_date ?? "—"} → {c.end_date ?? "—"}
+                            {c.actual_end_date && (
+                              <span className="ml-2 text-emerald-600 dark:text-emerald-400">
+                                ✓ {c.actual_end_date}
+                              </span>
+                            )}
+                          </span>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="size-7 p-0"
+                              onClick={() => setEditingChild(c)}
+                              aria-label="Edit sub-task"
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="size-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => {
+                                if (confirm(`Delete sub-task "${c.title}"?`)) {
+                                  deleteChild.mutate(c.id);
+                                }
+                              }}
+                              aria-label="Delete sub-task"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
