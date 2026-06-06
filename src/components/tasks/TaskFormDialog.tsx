@@ -67,10 +67,12 @@ function DateField({
   label,
   value,
   onChange,
+  disabled,
 }: {
   label: string;
   value: string;
   onChange: (next: string) => void;
+  disabled?: boolean;
 }) {
   const date = value ? new Date(`${value}T00:00:00`) : undefined;
   return (
@@ -81,24 +83,28 @@ function DateField({
           <Button
             type="button"
             variant="outline"
+            disabled={disabled}
             className={cn(
               "w-full justify-start text-left font-normal",
               !date && "text-muted-foreground",
+              disabled && "opacity-60 cursor-not-allowed",
             )}
           >
             <CalendarIcon className="mr-2 size-3.5" />
             {date ? format(date, "PPP") : <span>Pick a date</span>}
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-auto p-0" align="start">
-          <Calendar
-            mode="single"
-            selected={date}
-            onSelect={(d) => onChange(d ? toISODate(d) : "")}
-            initialFocus
-            className={cn("p-3 pointer-events-auto")}
-          />
-        </PopoverContent>
+        {!disabled && (
+          <PopoverContent className="w-auto p-0" align="start">
+            <Calendar
+              mode="single"
+              selected={date}
+              onSelect={(d) => onChange(d ? toISODate(d) : "")}
+              initialFocus
+              className={cn("p-3 pointer-events-auto")}
+            />
+          </PopoverContent>
+        )}
       </Popover>
       <FormMessage />
     </FormItem>
