@@ -932,6 +932,7 @@ function TaskDetailDialog({
           mode="edit"
           projectId={projectId}
           userId={userId}
+          lockDates={childTasks.length > 0}
           defaults={{
             id: task.id,
             title: task.title,
