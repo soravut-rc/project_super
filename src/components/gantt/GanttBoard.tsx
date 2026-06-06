@@ -405,17 +405,8 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     return daysBetween(rangeStart, today);
   }, [rangeStart, rangeEnd]);
 
-  const updateMutation = useMutation({
-    mutationFn: async ({ id, patch }: { id: string; patch: Partial<DbTask> }) => {
-      const { error } = await supabase.from("tasks").update(patch).eq("id", id);
-      if (error) throw error;
-    },
-    onError: (e: any) => toast.error(e?.message ?? "Update failed"),
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: tasksKey });
-      qc.invalidateQueries({ queryKey: ["tasks", projectId] });
-    },
-  });
+
+
 
   const toggleCollapse = (id: string) => {
     setCollapsed((prev) => {
