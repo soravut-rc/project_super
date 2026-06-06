@@ -739,20 +739,16 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                           className="flex items-center gap-1 px-3 truncate"
                           style={{ paddingLeft: 4 + t.depth * 18 }}
                         >
-                          {isTopLevel ? (
-                            <button
-                              type="button"
-                              onPointerDown={(e) => onRowHandleDown(e, t)}
-                              onPointerUp={onRowHandleUp}
-                              className="size-4 inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-grab active:cursor-grabbing touch-none"
-                              aria-label="Reorder"
-                              title="Drag to reorder"
-                            >
-                              <GripVertical className="size-3.5" />
-                            </button>
-                          ) : (
-                            <span className="size-4 inline-block" />
-                          )}
+                          <button
+                            type="button"
+                            onPointerDown={(e) => onRowHandleDown(e, t)}
+                            onPointerUp={onRowHandleUp}
+                            className="size-4 inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-grab active:cursor-grabbing touch-none"
+                            aria-label="Reorder"
+                            title="Drag to reorder within siblings"
+                          >
+                            <GripVertical className="size-3.5" />
+                          </button>
                           {hasChildren ? (
                             <button
                               type="button"
@@ -808,13 +804,20 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                       </div>
                     );
                   })}
-                  {/* Drop indicator for vertical reorder */}
+                  {/* Drop indicator for sibling-scoped vertical reorder */}
                   {vDrag && (() => {
-                    const insertIdx = vDrag.overIdx;
-                    const topPx =
-                      insertIdx >= topLevel.length
-                        ? contentHeight
-                        : visible.findIndex((v) => v.id === topLevel[insertIdx].id) * ROW_H;
+                    const ids = vDrag.siblingIds;
+                    if (ids.length === 0) return null;
+                    let topPx: number;
+                    if (vDrag.overIdx >= ids.length) {
+                      const lastId = ids[ids.length - 1];
+                      const idx = visible.findIndex((v) => v.id === lastId);
+                      topPx = (idx + 1) * ROW_H;
+                    } else {
+                      const id = ids[vDrag.overIdx];
+                      const idx = visible.findIndex((v) => v.id === id);
+                      topPx = idx * ROW_H;
+                    }
                     return (
                       <div
                         className="absolute left-0 right-0 h-0.5 bg-primary pointer-events-none z-30"
