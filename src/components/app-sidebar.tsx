@@ -23,7 +23,7 @@ export function AppSidebar() {
         <div className="size-7 rounded-md bg-primary/10 text-primary grid place-items-center">
           <Sparkles className="size-4" />
         </div>
-        <div className="font-serif text-base">Atelier PM</div>
+        <div className="font-serif text-base">1-to-all PM</div>
       </div>
 
       <nav className="flex-1 px-2 py-3 space-y-0.5">
@@ -53,9 +53,7 @@ export function AppSidebar() {
           </div>
           <div className="min-w-0 flex-1">
             <div className="truncate text-foreground font-medium">{user?.email}</div>
-            <div className="truncate text-muted-foreground capitalize">
-              {roles[0]?.replace("_", " ") ?? "member"}
-            </div>
+            <div className="truncate text-muted-foreground capitalize">{roles[0]?.replace("_", " ") ?? "member"}</div>
           </div>
         </div>
         <div className="flex gap-1">
