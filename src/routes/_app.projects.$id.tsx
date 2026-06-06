@@ -769,9 +769,9 @@ function TaskDetailDialog({
                     {childTasks.map((c) => (
                       <li
                         key={c.id}
-                        className="flex items-center justify-between rounded-md border px-2 py-1.5 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs"
                       >
-                        <span className="truncate font-medium">{c.title}</span>
+                        <span className="truncate font-medium flex-1 min-w-0">{c.title}</span>
                         <span className="text-muted-foreground tabular-nums shrink-0">
                           {c.start_date ?? "—"} → {c.end_date ?? "—"}
                           {c.actual_end_date && (
@@ -780,15 +780,39 @@ function TaskDetailDialog({
                             </span>
                           )}
                         </span>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="size-7 p-0"
+                            onClick={() => setEditingChild(c)}
+                            aria-label="Edit sub-task"
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="size-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => {
+                              if (confirm(`Delete sub-task "${c.title}"?`)) {
+                                deleteChild.mutate(c.id);
+                              }
+                            }}
+                            aria-label="Delete sub-task"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
                       </li>
                     ))}
                   </ul>
                 )}
               </div>
 
-              <div className="pt-2">
-                <SubtaskChecklist taskId={task.id} />
-              </div>
+
               <div className="pt-4 mt-2 border-t flex justify-end">
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
