@@ -1,6 +1,7 @@
 import { useMemo, useState, useRef, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { ChevronRight, ChevronDown, Flag, AlertTriangle } from "lucide-react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { ChevronRight, ChevronDown, Flag, AlertTriangle, GripVertical } from "lucide-react";
+import { toast } from "sonner";
 
 
 import { supabase } from "@/integrations/supabase/client";
@@ -408,6 +409,178 @@ export function GanttBoard({ projectId }: { projectId: string }) {
 
 
 
+  // ---- Mutations: persist drag changes ---------------------------------
+  const qc = useQueryClient();
+
+  const updateDatesMutation = useMutation({
+    mutationFn: async (
+      updates: { id: string; start_date: string; end_date: string }[],
+    ) => {
+      for (const u of updates) {
+        const { error } = await supabase
+          .from("tasks")
+          .update({ start_date: u.start_date, end_date: u.end_date })
+          .eq("id", u.id);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ["tasks", projectId] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to update dates"),
+  });
+
+  const updatePositionsMutation = useMutation({
+    mutationFn: async (updates: { id: string; position: number }[]) => {
+      for (const u of updates) {
+        const { error } = await supabase
+          .from("tasks")
+          .update({ position: u.position })
+          .eq("id", u.id);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ["tasks", projectId] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to reorder"),
+  });
+
+  // Map task id -> [self, ...all descendant ids]
+  const descendantsMap = useMemo(() => {
+    const m = new Map<string, string[]>();
+    const collect = (n: TreeNode): string[] => {
+      const ids: string[] = [n.id];
+      for (const c of n.children) ids.push(...collect(c));
+      m.set(n.id, ids);
+      return ids;
+    };
+    tree.forEach(collect);
+    return m;
+  }, [tree]);
+
+  // ---- Horizontal drag (date shift) ------------------------------------
+  const [hDrag, setHDrag] = useState<{ id: string; deltaDays: number } | null>(
+    null,
+  );
+  const hDragRef = useRef<{
+    id: string;
+    startX: number;
+    ids: string[];
+  } | null>(null);
+
+  const onBarPointerDown = (e: React.PointerEvent, task: TreeNode) => {
+    if (!task.start_date || !task.end_date) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    hDragRef.current = {
+      id: task.id,
+      startX: e.clientX,
+      ids: descendantsMap.get(task.id) ?? [task.id],
+    };
+    setHDrag({ id: task.id, deltaDays: 0 });
+  };
+
+  const onBarPointerMove = (e: React.PointerEvent) => {
+    const s = hDragRef.current;
+    if (!s) return;
+    const deltaDays = Math.round((e.clientX - s.startX) / dayWidth);
+    setHDrag({ id: s.id, deltaDays });
+  };
+
+  const onBarPointerUp = (e: React.PointerEvent) => {
+    const s = hDragRef.current;
+    if (!s) return;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {}
+    const deltaDays = Math.round((e.clientX - s.startX) / dayWidth);
+    hDragRef.current = null;
+    setHDrag(null);
+    if (deltaDays === 0) return;
+    const updates: { id: string; start_date: string; end_date: string }[] = [];
+    for (const id of s.ids) {
+      const t = tasks.find((x) => x.id === id);
+      if (!t) continue;
+      const ns = parseDate(t.start_date);
+      const ne = parseDate(t.end_date);
+      if (!ns || !ne) continue;
+      updates.push({
+        id,
+        start_date: toISODate(addDays(ns, deltaDays)),
+        end_date: toISODate(addDays(ne, deltaDays)),
+      });
+    }
+    if (updates.length) updateDatesMutation.mutate(updates);
+  };
+
+  const draggingIds = useMemo(() => {
+    if (!hDrag) return null;
+    return new Set(descendantsMap.get(hDrag.id) ?? [hDrag.id]);
+  }, [hDrag, descendantsMap]);
+
+  // ---- Vertical drag (top-level row reorder) ---------------------------
+  const topLevel = tree;
+  const [vDrag, setVDrag] = useState<{
+    id: string;
+    overIdx: number;
+  } | null>(null);
+  const vDragRef = useRef<{ id: string; fromIdx: number } | null>(null);
+
+  const onRowHandleDown = (e: React.PointerEvent, task: TreeNode) => {
+    if (task.depth > 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const fromIdx = topLevel.findIndex((t) => t.id === task.id);
+    vDragRef.current = { id: task.id, fromIdx };
+    setVDrag({ id: task.id, overIdx: fromIdx });
+  };
+
+  const onRowHandleMove = (e: React.PointerEvent) => {
+    const s = vDragRef.current;
+    if (!s || !leftRef.current) return;
+    const rect = leftRef.current.getBoundingClientRect();
+    const y = e.clientY - rect.top + leftRef.current.scrollTop;
+    // Compute top-level row tops based on current visible order
+    const rowTops = topLevel.map(
+      (r) => visible.findIndex((v) => v.id === r.id) * ROW_H,
+    );
+    let idx = topLevel.length;
+    for (let i = 0; i < rowTops.length; i++) {
+      if (y < rowTops[i] + ROW_H / 2) {
+        idx = i;
+        break;
+      }
+    }
+    setVDrag({ id: s.id, overIdx: idx });
+  };
+
+  const onRowHandleUp = (e: React.PointerEvent) => {
+    const s = vDragRef.current;
+    const over = vDrag?.overIdx ?? null;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {}
+    vDragRef.current = null;
+    setVDrag(null);
+    if (!s || over === null) return;
+    const fromIdx = s.fromIdx;
+    if (over === fromIdx || over === fromIdx + 1) return;
+    const newOrder = [...topLevel];
+    const [moved] = newOrder.splice(fromIdx, 1);
+    const insertAt = over > fromIdx ? over - 1 : over;
+    newOrder.splice(insertAt, 0, moved);
+    const updates = newOrder.map((t, i) => ({
+      id: t.id,
+      position: (i + 1) * 1000,
+    }));
+    updatePositionsMutation.mutate(updates);
+  };
+
   const toggleCollapse = (id: string) => {
     setCollapsed((prev) => {
       const n = new Set(prev);
@@ -416,6 +589,8 @@ export function GanttBoard({ projectId }: { projectId: string }) {
       return n;
     });
   };
+
+
 
   if (isLoading) {
     return (
@@ -485,15 +660,23 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                 <div className="flex items-center px-2">Actual End</div>
               </div>
               {/* Body */}
-              <div ref={leftRef} className="overflow-y-auto flex-1">
+              <div
+                ref={leftRef}
+                className="overflow-y-auto flex-1 relative"
+                onPointerMove={onRowHandleMove}
+              >
                 <div style={{ height: contentHeight }}>
                   {visible.map((t) => {
                     const hasChildren = t.children.length > 0;
                     const isCollapsed = collapsed.has(t.id);
+                    const isTopLevel = t.depth === 0;
                     return (
                       <div
                         key={t.id}
-                        className="grid items-center border-b text-sm hover:bg-muted/40"
+                        className={cn(
+                          "grid items-center border-b text-sm hover:bg-muted/40",
+                          vDrag?.id === t.id && "opacity-40",
+                        )}
                         style={{
                           gridTemplateColumns: "1fr 90px 90px 90px",
                           height: ROW_H,
@@ -501,8 +684,22 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                       >
                         <div
                           className="flex items-center gap-1 px-3 truncate"
-                          style={{ paddingLeft: 12 + t.depth * 18 }}
+                          style={{ paddingLeft: 4 + t.depth * 18 }}
                         >
+                          {isTopLevel ? (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => onRowHandleDown(e, t)}
+                              onPointerUp={onRowHandleUp}
+                              className="size-4 inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-grab active:cursor-grabbing touch-none"
+                              aria-label="Reorder"
+                              title="Drag to reorder"
+                            >
+                              <GripVertical className="size-3.5" />
+                            </button>
+                          ) : (
+                            <span className="size-4 inline-block" />
+                          )}
                           {hasChildren ? (
                             <button
                               type="button"
@@ -547,6 +744,20 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                       </div>
                     );
                   })}
+                  {/* Drop indicator for vertical reorder */}
+                  {vDrag && (() => {
+                    const insertIdx = vDrag.overIdx;
+                    const topPx =
+                      insertIdx >= topLevel.length
+                        ? contentHeight
+                        : visible.findIndex((v) => v.id === topLevel[insertIdx].id) * ROW_H;
+                    return (
+                      <div
+                        className="absolute left-0 right-0 h-0.5 bg-primary pointer-events-none z-30"
+                        style={{ top: topPx }}
+                      />
+                    );
+                  })()}
                   {issues.map((i) => (
                     <div
                       key={`i-${i.id}`}
@@ -686,35 +897,50 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                     if (!s || !e) return null;
                     const startOff = Math.max(0, daysBetween(rangeStart, s));
                     const endOff = Math.max(startOff + 1, daysBetween(rangeStart, e) + 1);
-                    const left = startOff * dayWidth;
+                    const dragOffset =
+                      draggingIds?.has(t.id) && hDrag
+                        ? hDrag.deltaDays * dayWidth
+                        : 0;
+                    const left = startOff * dayWidth + dragOffset;
                     const width = Math.max(4, (endOff - startOff) * dayWidth);
                     const top = rowIdx * ROW_H + 6;
                     const barH = ROW_H - 14;
                     const progress = Math.max(0, Math.min(100, t.progress ?? 0));
+                    const isDragging = hDrag?.id === t.id;
                     return (
                       <div key={`bar-${t.id}`}>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <div
+                              onPointerDown={(ev) => onBarPointerDown(ev, t)}
+                              onPointerMove={onBarPointerMove}
+                              onPointerUp={onBarPointerUp}
                               className={cn(
-                                "absolute rounded-md shadow-sm cursor-pointer",
+                                "absolute rounded-md shadow-sm cursor-grab active:cursor-grabbing select-none touch-none",
                                 hasChildren
                                   ? "bg-foreground/80 border border-foreground"
                                   : "bg-primary/30 border border-primary/60",
+                                isDragging && "ring-2 ring-primary z-20",
                               )}
                               style={{ left, width, top, height: barH }}
                             >
                               {!hasChildren && (
                                 <div
-                                  className="h-full rounded-md bg-primary"
+                                  className="h-full rounded-md bg-primary pointer-events-none"
                                   style={{ width: `${progress}%` }}
                                 />
                               )}
                               {hasChildren && (
                                 <>
-                                  <div className="absolute left-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground" />
-                                  <div className="absolute right-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground" />
+                                  <div className="absolute left-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground pointer-events-none" />
+                                  <div className="absolute right-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground pointer-events-none" />
                                 </>
+                              )}
+                              {isDragging && hDrag && hDrag.deltaDays !== 0 && (
+                                <div className="absolute -top-5 left-0 text-[10px] font-semibold text-primary bg-background border rounded px-1 pointer-events-none whitespace-nowrap">
+                                  {hDrag.deltaDays > 0 ? "+" : ""}
+                                  {hDrag.deltaDays}d
+                                </div>
                               )}
                             </div>
                           </TooltipTrigger>
