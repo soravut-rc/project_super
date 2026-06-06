@@ -173,6 +173,7 @@ export function GanttBoard({ projectId }: { projectId: string }) {
           "id, project_id, title, status, progress, start_date, end_date, actual_end_date, parent_task_id",
         )
         .eq("project_id", projectId)
+        .order("sort_order", { ascending: true, nullsFirst: false } as any)
         .order("position", { ascending: true });
       if (error) throw error;
       return (data ?? []) as DbTask[];
@@ -435,12 +436,12 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     onError: (e: any) => toast.error(e?.message ?? "Failed to update dates"),
   });
 
-  const updatePositionsMutation = useMutation({
-    mutationFn: async (updates: { id: string; position: number }[]) => {
+  const updateSortOrderMutation = useMutation({
+    mutationFn: async (updates: { id: string; sort_order: number }[]) => {
       for (const u of updates) {
         const { error } = await supabase
           .from("tasks")
-          .update({ position: u.position })
+          .update({ sort_order: u.sort_order } as any)
           .eq("id", u.id);
         if (error) throw error;
       }
@@ -448,6 +449,7 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: tasksKey });
       qc.invalidateQueries({ queryKey: ["tasks", projectId] });
+      qc.invalidateQueries({ queryKey: ["child-tasks"] });
     },
     onError: (e: any) => toast.error(e?.message ?? "Failed to reorder"),
   });
@@ -554,22 +556,43 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     return new Set([hDrag.id]);
   }, [hDrag, descendantsMap]);
 
-  // ---- Vertical drag (top-level row reorder) ---------------------------
+  // ---- Vertical drag (reorder within siblings) -------------------------
   const topLevel = tree;
+
+  // Returns the sibling TreeNodes of a task (same parent, or roots if top-level).
+  const siblingsOf = (task: TreeNode): TreeNode[] => {
+    if (!task.parent_task_id) return topLevel;
+    const find = (nodes: TreeNode[]): TreeNode | null => {
+      for (const n of nodes) {
+        if (n.id === task.parent_task_id) return n;
+        const r = find(n.children);
+        if (r) return r;
+      }
+      return null;
+    };
+    return find(topLevel)?.children ?? [];
+  };
+
   const [vDrag, setVDrag] = useState<{
     id: string;
+    siblingIds: string[];
     overIdx: number;
   } | null>(null);
-  const vDragRef = useRef<{ id: string; fromIdx: number } | null>(null);
+  const vDragRef = useRef<{
+    id: string;
+    siblingIds: string[];
+    fromIdx: number;
+  } | null>(null);
 
   const onRowHandleDown = (e: React.PointerEvent, task: TreeNode) => {
-    if (task.depth > 0) return;
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    const fromIdx = topLevel.findIndex((t) => t.id === task.id);
-    vDragRef.current = { id: task.id, fromIdx };
-    setVDrag({ id: task.id, overIdx: fromIdx });
+    const siblings = siblingsOf(task);
+    const siblingIds = siblings.map((s) => s.id);
+    const fromIdx = siblingIds.indexOf(task.id);
+    vDragRef.current = { id: task.id, siblingIds, fromIdx };
+    setVDrag({ id: task.id, siblingIds, overIdx: fromIdx });
   };
 
   const onRowHandleMove = (e: React.PointerEvent) => {
@@ -577,18 +600,19 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     if (!s || !leftRef.current) return;
     const rect = leftRef.current.getBoundingClientRect();
     const y = e.clientY - rect.top + leftRef.current.scrollTop;
-    // Compute top-level row tops based on current visible order
-    const rowTops = topLevel.map(
-      (r) => visible.findIndex((v) => v.id === r.id) * ROW_H,
-    );
-    let idx = topLevel.length;
+    // Restrict drop slots to sibling rows only (constrained to same parent).
+    const rowTops = s.siblingIds.map((id) => {
+      const idx = visible.findIndex((v) => v.id === id);
+      return idx * ROW_H;
+    });
+    let idx = s.siblingIds.length;
     for (let i = 0; i < rowTops.length; i++) {
       if (y < rowTops[i] + ROW_H / 2) {
         idx = i;
         break;
       }
     }
-    setVDrag({ id: s.id, overIdx: idx });
+    setVDrag({ id: s.id, siblingIds: s.siblingIds, overIdx: idx });
   };
 
   const onRowHandleUp = (e: React.PointerEvent) => {
@@ -602,15 +626,12 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     if (!s || over === null) return;
     const fromIdx = s.fromIdx;
     if (over === fromIdx || over === fromIdx + 1) return;
-    const newOrder = [...topLevel];
-    const [moved] = newOrder.splice(fromIdx, 1);
+    const ids = [...s.siblingIds];
+    const [moved] = ids.splice(fromIdx, 1);
     const insertAt = over > fromIdx ? over - 1 : over;
-    newOrder.splice(insertAt, 0, moved);
-    const updates = newOrder.map((t, i) => ({
-      id: t.id,
-      position: (i + 1) * 1000,
-    }));
-    updatePositionsMutation.mutate(updates);
+    ids.splice(insertAt, 0, moved);
+    const updates = ids.map((id, i) => ({ id, sort_order: (i + 1) * 1000 }));
+    updateSortOrderMutation.mutate(updates);
   };
 
   const toggleCollapse = (id: string) => {
