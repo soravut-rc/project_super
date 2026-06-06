@@ -169,14 +169,16 @@ export function TaskFormDialog({
 
   const save = useMutation({
     mutationFn: async (v: TaskFormValues) => {
-      const payload = {
+      const payload: Record<string, any> = {
         title: v.title,
         description: v.description || null,
         priority: v.priority,
-        start_date: v.start_date || null,
-        end_date: v.end_date || null,
         actual_end_date: v.actual_end_date || null,
       };
+      if (!lockDates) {
+        payload.start_date = v.start_date || null;
+        payload.end_date = v.end_date || null;
+      }
       if (mode === "edit" && defaults?.id) {
         const { error } = await supabase
           .from("tasks")
