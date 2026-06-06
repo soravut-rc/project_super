@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarIcon, Pencil, Plus, Settings, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarIcon, GripVertical, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
