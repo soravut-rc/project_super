@@ -1189,6 +1189,22 @@ export function GanttBoard({ projectId }: { projectId: string }) {
           </div>
         </div>
       </div>
+
+      {/* Quick add sub-task from Timeline WBS */}
+      {addingChildFor && user && (
+        <TaskFormDialog
+          open={!!addingChildFor}
+          onOpenChange={(o) => !o && setAddingChildFor(null)}
+          mode="create"
+          projectId={projectId}
+          userId={user.id}
+          parentTaskId={addingChildFor.id}
+          defaults={{
+            start_date: addingChildFor.start_date ?? "",
+            end_date: addingChildFor.end_date ?? "",
+          }}
+        />
+      )}
     </TooltipProvider>
   );
 }
