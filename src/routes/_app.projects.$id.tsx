@@ -1,9 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
-import { useForm } from "react-hook-form";
-import { zodResolver } from "@hookform/resolvers/zod";
-import { z } from "zod";
 import { toast } from "sonner";
 import { ArrowLeft, CalendarIcon, Plus, Settings, Trash2 } from "lucide-react";
 import {
@@ -22,7 +19,6 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { ALL_PRIORITIES } from "@/lib/status";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
 import { GanttBoard } from "@/components/gantt/GanttBoard";
 import { CostSheet } from "@/components/costs/CostSheet";
@@ -30,6 +26,7 @@ import { RiskRegister } from "@/components/risks/RiskRegister";
 import { IssueBoard } from "@/components/issues/IssueBoard";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SubtaskChecklist } from "@/components/subtasks/SubtaskChecklist";
+import { TaskFormDialog } from "@/components/tasks/TaskFormDialog";
 import {
   Dialog,
   DialogContent,
@@ -38,16 +35,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -96,7 +83,7 @@ function ProjectDetail() {
       const { data, error } = await supabase
         .from("tasks")
         .select(
-          "id, project_id, title, description, status, priority, start_date, end_date, progress, position, created_at, assignee",
+          "id, project_id, title, description, status, priority, start_date, end_date, actual_end_date, parent_task_id, progress, position, created_at, assignee",
         )
         .eq("project_id", id)
         .order("status")
@@ -266,9 +253,10 @@ function ProjectDetail() {
       </div>
 
       {user && (
-        <AddTaskDialog
+        <TaskFormDialog
           open={adding}
           onOpenChange={setAdding}
+          mode="create"
           projectId={id}
           userId={user.id}
         />
@@ -277,6 +265,7 @@ function ProjectDetail() {
       <TaskDetailDialog
         task={selectedTask}
         projectId={id}
+        userId={user?.id ?? ""}
         open={!!selectedTask}
         onOpenChange={(o) => !o && setSelectedTaskId(null)}
       />
@@ -504,27 +493,62 @@ function TaskDatePicker({
 function TaskDetailDialog({
   task,
   projectId,
+  userId,
   open,
   onOpenChange,
 }: {
   task: KanbanTask | null;
   projectId: string;
+  userId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
   const tasksKey = ["tasks", projectId] as const;
   const ganttKey = ["gantt-tasks", projectId] as const;
+  const [editing, setEditing] = useState(false);
+  const [addingChild, setAddingChild] = useState(false);
+
+  const { data: childTasks = [] } = useQuery<
+    Array<{
+      id: string;
+      title: string;
+      start_date: string | null;
+      end_date: string | null;
+      actual_end_date: string | null;
+      status: string;
+    }>
+  >({
+    queryKey: ["child-tasks", task?.id ?? "none"],
+    enabled: !!task?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("tasks")
+        .select("id, title, start_date, end_date, actual_end_date, status")
+        .eq("parent_task_id", task!.id)
+        .order("position", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as any;
+    },
+  });
+
 
   const updateDates = useMutation({
     mutationFn: async (v: {
       taskId: string;
       start_date: string | null;
       end_date: string | null;
+      actual_end_date?: string | null;
     }) => {
       const { error } = await supabase
         .from("tasks")
-        .update({ start_date: v.start_date, end_date: v.end_date })
+        .update({
+          start_date: v.start_date,
+          end_date: v.end_date,
+          ...(v.actual_end_date !== undefined
+            ? { actual_end_date: v.actual_end_date }
+            : {}),
+        } as any)
         .eq("id", v.taskId);
       if (error) throw error;
     },
@@ -535,20 +559,19 @@ function TaskDetailDialog({
       ]);
       const prevTasks = qc.getQueryData<KanbanTask[]>(tasksKey);
       const prevGantt = qc.getQueryData<any[]>(ganttKey);
-      qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
-        (prev ?? []).map((t) =>
-          t.id === v.taskId
-            ? { ...t, start_date: v.start_date, end_date: v.end_date }
-            : t,
-        ),
-      );
-      qc.setQueryData<any[]>(ganttKey, (prev) =>
-        (prev ?? []).map((t) =>
-          t.id === v.taskId
-            ? { ...t, start_date: v.start_date, end_date: v.end_date }
-            : t,
-        ),
-      );
+      const patch = (t: any) =>
+        t.id === v.taskId
+          ? {
+              ...t,
+              start_date: v.start_date,
+              end_date: v.end_date,
+              ...(v.actual_end_date !== undefined
+                ? { actual_end_date: v.actual_end_date }
+                : {}),
+            }
+          : t;
+      qc.setQueryData<KanbanTask[]>(tasksKey, (prev) => (prev ?? []).map(patch));
+      qc.setQueryData<any[]>(ganttKey, (prev) => (prev ?? []).map(patch));
       return { prevTasks, prevGantt };
     },
     onError: (e: any, _v, ctx) => {
@@ -615,256 +638,209 @@ function TaskDetailDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        {task && (
-          <>
-            <DialogHeader>
-              <DialogTitle className="font-serif text-xl">
-                {task.title}
-              </DialogTitle>
-              {task.description && (
-                <DialogDescription>{task.description}</DialogDescription>
-              )}
-            </DialogHeader>
-            <div className="grid grid-cols-2 gap-3 pt-2">
-              <TaskDatePicker
-                label="Start date"
-                value={task.start_date}
-                onChange={(d) =>
-                  updateDates.mutate({
-                    taskId: task.id,
-                    start_date: d,
-                    end_date: task.end_date,
-                  })
-                }
-              />
-              <TaskDatePicker
-                label="End date"
-                value={task.end_date}
-                onChange={(d) =>
-                  updateDates.mutate({
-                    taskId: task.id,
-                    start_date: task.start_date,
-                    end_date: d,
-                  })
-                }
-              />
-            </div>
-            <div className="pt-3">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-muted-foreground">Progress</span>
-                <span className="text-xs font-medium tabular-nums">
-                  {task.progress ?? 0}%
-                </span>
-              </div>
-              <Slider
-                value={[task.progress ?? 0]}
-                min={0}
-                max={100}
-                step={5}
-                onValueChange={(v) =>
-                  qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
-                    (prev ?? []).map((t) =>
-                      t.id === task.id ? { ...t, progress: v[0] } : t,
-                    ),
-                  )
-                }
-                onValueCommit={(v) =>
-                  updateProgress.mutate({ taskId: task.id, progress: v[0] })
-                }
-              />
-            </div>
-            <div className="pt-2">
-              <SubtaskChecklist taskId={task.id} />
-            </div>
-            <div className="pt-4 mt-2 border-t flex justify-end">
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          {task && (
+            <>
+              <DialogHeader>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <DialogTitle className="font-serif text-xl">
+                      {task.title}
+                    </DialogTitle>
+                    {task.description && (
+                      <DialogDescription>{task.description}</DialogDescription>
+                    )}
+                  </div>
                   <Button
+                    type="button"
                     variant="outline"
                     size="sm"
-                    className="text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => setEditing(true)}
                   >
-                    <Trash2 className="size-3.5" /> Delete task
+                    Edit
                   </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Delete this task?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Are you sure you want to delete this task? All associated
-                      subtasks will be permanently removed.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                      onClick={() => deleteTask.mutate(task.id)}
+                </div>
+              </DialogHeader>
+              <div className="grid grid-cols-3 gap-3 pt-2">
+                <TaskDatePicker
+                  label="Start date"
+                  value={task.start_date}
+                  onChange={(d) =>
+                    updateDates.mutate({
+                      taskId: task.id,
+                      start_date: d,
+                      end_date: task.end_date,
+                      actual_end_date: (task as any).actual_end_date ?? null,
+                    })
+                  }
+                />
+                <TaskDatePicker
+                  label="End date"
+                  value={task.end_date}
+                  onChange={(d) =>
+                    updateDates.mutate({
+                      taskId: task.id,
+                      start_date: task.start_date,
+                      end_date: d,
+                      actual_end_date: (task as any).actual_end_date ?? null,
+                    })
+                  }
+                />
+                <TaskDatePicker
+                  label="Actual finish"
+                  value={(task as any).actual_end_date ?? null}
+                  onChange={(d) =>
+                    updateDates.mutate({
+                      taskId: task.id,
+                      start_date: task.start_date,
+                      end_date: task.end_date,
+                      actual_end_date: d,
+                    })
+                  }
+                />
+              </div>
+              <div className="pt-3">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs text-muted-foreground">Progress</span>
+                  <span className="text-xs font-medium tabular-nums">
+                    {task.progress ?? 0}%
+                  </span>
+                </div>
+                <Slider
+                  value={[task.progress ?? 0]}
+                  min={0}
+                  max={100}
+                  step={5}
+                  onValueChange={(v) =>
+                    qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
+                      (prev ?? []).map((t) =>
+                        t.id === task.id ? { ...t, progress: v[0] } : t,
+                      ),
+                    )
+                  }
+                  onValueCommit={(v) =>
+                    updateProgress.mutate({ taskId: task.id, progress: v[0] })
+                  }
+                />
+              </div>
+
+              {/* Sub-tasks (full child tasks with date fields) */}
+              <div className="pt-3 border-t">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-sm font-medium">Sub-tasks</h3>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setAddingChild(true)}
+                  >
+                    <Plus className="size-3.5" /> Add sub-task
+                  </Button>
+                </div>
+                {childTasks.length === 0 ? (
+                  <div className="text-xs text-muted-foreground italic">
+                    No sub-tasks yet.
+                  </div>
+                ) : (
+                  <ul className="space-y-1">
+                    {childTasks.map((c) => (
+                      <li
+                        key={c.id}
+                        className="flex items-center justify-between rounded-md border px-2 py-1.5 text-xs"
+                      >
+                        <span className="truncate font-medium">{c.title}</span>
+                        <span className="text-muted-foreground tabular-nums shrink-0">
+                          {c.start_date ?? "—"} → {c.end_date ?? "—"}
+                          {c.actual_end_date && (
+                            <span className="ml-2 text-emerald-600 dark:text-emerald-400">
+                              ✓ {c.actual_end_date}
+                            </span>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="pt-2">
+                <SubtaskChecklist taskId={task.id} />
+              </div>
+              <div className="pt-4 mt-2 border-t flex justify-end">
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
                     >
-                      Delete
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </div>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+                      <Trash2 className="size-3.5" /> Delete task
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Delete this task?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        Are you sure you want to delete this task? All associated
+                        subtasks will be permanently removed.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        onClick={() => deleteTask.mutate(task.id)}
+                      >
+                        Delete
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit task — unified form */}
+      {task && (
+        <TaskFormDialog
+          open={editing}
+          onOpenChange={setEditing}
+          mode="edit"
+          projectId={projectId}
+          userId={userId}
+          defaults={{
+            id: task.id,
+            title: task.title,
+            description: task.description ?? "",
+            priority: task.priority,
+            start_date: task.start_date ?? "",
+            end_date: task.end_date ?? "",
+            actual_end_date: (task as any).actual_end_date ?? "",
+          }}
+        />
+      )}
+
+      {/* Add sub-task — same form, inherits parent dates */}
+      {task && (
+        <TaskFormDialog
+          open={addingChild}
+          onOpenChange={setAddingChild}
+          mode="create"
+          projectId={projectId}
+          userId={userId}
+          parentTaskId={task.id}
+          defaults={{
+            start_date: task.start_date ?? "",
+            end_date: task.end_date ?? "",
+          }}
+        />
+      )}
+    </>
   );
 }
 
 
-
-
-const taskSchema = z.object({
-  title: z.string().trim().min(1, "Title is required").max(160),
-  description: z.string().trim().max(2000).optional().or(z.literal("")),
-  priority: z.enum(["low", "medium", "high", "critical"]),
-  end_date: z.string().optional().or(z.literal("")),
-});
-
-type TaskForm = z.infer<typeof taskSchema>;
-
-function AddTaskDialog({
-  open,
-  onOpenChange,
-  projectId,
-  userId,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  projectId: string;
-  userId: string;
-}) {
-  const qc = useQueryClient();
-  const form = useForm<TaskForm>({
-    resolver: zodResolver(taskSchema),
-    defaultValues: { title: "", description: "", priority: "medium", end_date: "" },
-  });
-
-  const create = useMutation({
-    mutationFn: async (v: TaskForm) => {
-      const { error } = await supabase.from("tasks").insert({
-        project_id: projectId,
-        title: v.title,
-        description: v.description || null,
-        priority: v.priority,
-        end_date: v.end_date || null,
-        assignee: userId,
-        created_by: userId,
-      } as any);
-      if (error) throw error;
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["tasks", projectId] });
-      toast.success("Task added");
-      form.reset();
-      onOpenChange(false);
-    },
-    onError: (e: any) => toast.error(e.message ?? "Failed to add task"),
-  });
-
-  return (
-    <Dialog
-      open={open}
-      onOpenChange={(o) => {
-        onOpenChange(o);
-        if (!o) form.reset();
-      }}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="font-serif text-xl">New task</DialogTitle>
-          <DialogDescription>Add a task to this project.</DialogDescription>
-        </DialogHeader>
-        <Form {...form}>
-          <form
-            onSubmit={form.handleSubmit((v) => create.mutate(v))}
-            className="space-y-4"
-          >
-            <FormField
-              control={form.control}
-              name="title"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Title</FormLabel>
-                  <FormControl>
-                    <Input placeholder="Task title" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <FormField
-              control={form.control}
-              name="description"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Description</FormLabel>
-                  <FormControl>
-                    <Textarea rows={3} placeholder="Optional" {...field} />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
-            <div className="grid grid-cols-2 gap-3">
-              <FormField
-                control={form.control}
-                name="priority"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Priority</FormLabel>
-                    <Select value={field.value} onValueChange={field.onChange}>
-                      <FormControl>
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select priority" />
-                        </SelectTrigger>
-                      </FormControl>
-                      <SelectContent>
-                        {ALL_PRIORITIES.map((p) => (
-                          <SelectItem key={p} value={p} className="capitalize">
-                            {p}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="end_date"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Due date</FormLabel>
-                    <FormControl>
-                      <Input type="date" {...field} />
-                    </FormControl>
-                    <FormMessage />
-                  </FormItem>
-                )}
-              />
-            </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-              >
-                Cancel
-              </Button>
-              <Button type="submit" disabled={create.isPending}>
-                {create.isPending ? "Adding…" : "Add task"}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
-      </DialogContent>
-    </Dialog>
-  );
-}
