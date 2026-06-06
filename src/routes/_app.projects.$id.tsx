@@ -279,6 +279,7 @@ function ProjectDetail() {
       <TaskDetailDialog
         task={selectedTask}
         projectId={id}
+        userId={user?.id ?? ""}
         open={!!selectedTask}
         onOpenChange={(o) => !o && setSelectedTaskId(null)}
       />
