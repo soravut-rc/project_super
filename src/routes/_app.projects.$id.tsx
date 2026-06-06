@@ -507,17 +507,45 @@ function TaskDatePicker({
 function TaskDetailDialog({
   task,
   projectId,
+  userId,
   open,
   onOpenChange,
 }: {
   task: KanbanTask | null;
   projectId: string;
+  userId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
   const qc = useQueryClient();
   const tasksKey = ["tasks", projectId] as const;
   const ganttKey = ["gantt-tasks", projectId] as const;
+  const [editing, setEditing] = useState(false);
+  const [addingChild, setAddingChild] = useState(false);
+
+  const { data: childTasks = [] } = useQuery<
+    Array<{
+      id: string;
+      title: string;
+      start_date: string | null;
+      end_date: string | null;
+      actual_end_date: string | null;
+      status: string;
+    }>
+  >({
+    queryKey: ["child-tasks", task?.id ?? "none"],
+    enabled: !!task?.id,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("tasks")
+        .select("id, title, start_date, end_date, actual_end_date, status")
+        .eq("parent_task_id", task!.id)
+        .order("position", { ascending: true });
+      if (error) throw error;
+      return (data ?? []) as any;
+    },
+  });
+
 
   const updateDates = useMutation({
     mutationFn: async (v: {
