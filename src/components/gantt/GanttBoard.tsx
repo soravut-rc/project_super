@@ -1020,22 +1020,25 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                                   <div className="absolute right-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground pointer-events-none" />
                                 </>
                               )}
-                              {/* Left resize handle */}
-                              <div
-                                onPointerDown={(ev) => onResizeLeftDown(ev, t)}
-                                onPointerMove={onBarPointerMove}
-                                onPointerUp={onBarPointerUp}
-                                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-foreground/40 opacity-0 group-hover:opacity-100 rounded-l-md z-10"
-                                title="Drag to change start date"
-                              />
-                              {/* Right resize handle */}
-                              <div
-                                onPointerDown={(ev) => onResizeRightDown(ev, t)}
-                                onPointerMove={onBarPointerMove}
-                                onPointerUp={onBarPointerUp}
-                                className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-foreground/40 opacity-0 group-hover:opacity-100 rounded-r-md z-10"
-                                title="Drag to change end date"
-                              />
+                              {/* Resize handles — disabled for parent tasks (dates are auto-rolled up) */}
+                              {!hasChildren && (
+                                <>
+                                  <div
+                                    onPointerDown={(ev) => onResizeLeftDown(ev, t)}
+                                    onPointerMove={onBarPointerMove}
+                                    onPointerUp={onBarPointerUp}
+                                    className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-foreground/40 opacity-0 group-hover:opacity-100 rounded-l-md z-10"
+                                    title="Drag to change start date"
+                                  />
+                                  <div
+                                    onPointerDown={(ev) => onResizeRightDown(ev, t)}
+                                    onPointerMove={onBarPointerMove}
+                                    onPointerUp={onBarPointerUp}
+                                    className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-foreground/40 opacity-0 group-hover:opacity-100 rounded-r-md z-10"
+                                    title="Drag to change end date"
+                                  />
+                                </>
+                              )}
                               {isDragging && hDrag && hDrag.deltaDays !== 0 && (
                                 <div className="absolute -top-5 left-0 text-[10px] font-semibold text-primary bg-background border rounded px-1 pointer-events-none whitespace-nowrap z-20">
                                   {hDrag.mode === "resize-l"

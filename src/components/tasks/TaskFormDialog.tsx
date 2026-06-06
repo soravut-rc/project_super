@@ -67,10 +67,12 @@ function DateField({
   label,
   value,
   onChange,
+  disabled,
 }: {
   label: string;
   value: string;
   onChange: (next: string) => void;
+  disabled?: boolean;
 }) {
   const date = value ? new Date(`${value}T00:00:00`) : undefined;
   return (
@@ -81,24 +83,28 @@ function DateField({
           <Button
             type="button"
             variant="outline"
+            disabled={disabled}
             className={cn(
               "w-full justify-start text-left font-normal",
               !date && "text-muted-foreground",
+              disabled && "opacity-60 cursor-not-allowed",
             )}
           >
             <CalendarIcon className="mr-2 size-3.5" />
             {date ? format(date, "PPP") : <span>Pick a date</span>}
           </Button>
         </PopoverTrigger>
-        <PopoverContent className="w-auto p-0" align="start">
-          <Calendar
-            mode="single"
-            selected={date}
-            onSelect={(d) => onChange(d ? toISODate(d) : "")}
-            initialFocus
-            className={cn("p-3 pointer-events-auto")}
-          />
-        </PopoverContent>
+        {!disabled && (
+          <PopoverContent className="w-auto p-0" align="start">
+            <Calendar
+              mode="single"
+              selected={date}
+              onSelect={(d) => onChange(d ? toISODate(d) : "")}
+              initialFocus
+              className={cn("p-3 pointer-events-auto")}
+            />
+          </PopoverContent>
+        )}
       </Popover>
       <FormMessage />
     </FormItem>
@@ -117,6 +123,8 @@ type Props = {
   defaults?: TaskFormDefaults;
   /** Title shown in the dialog header. */
   titleLabel?: string;
+  /** When true, lock start/end pickers (used for parent tasks with sub-tasks). */
+  lockDates?: boolean;
 };
 
 export function TaskFormDialog({
@@ -128,6 +136,7 @@ export function TaskFormDialog({
   parentTaskId = null,
   defaults,
   titleLabel,
+  lockDates = false,
 }: Props) {
   const qc = useQueryClient();
 
@@ -160,14 +169,16 @@ export function TaskFormDialog({
 
   const save = useMutation({
     mutationFn: async (v: TaskFormValues) => {
-      const payload = {
+      const payload: Record<string, any> = {
         title: v.title,
         description: v.description || null,
         priority: v.priority,
-        start_date: v.start_date || null,
-        end_date: v.end_date || null,
         actual_end_date: v.actual_end_date || null,
       };
+      if (!lockDates) {
+        payload.start_date = v.start_date || null;
+        payload.end_date = v.end_date || null;
+      }
       if (mode === "edit" && defaults?.id) {
         const { error } = await supabase
           .from("tasks")
@@ -271,40 +282,49 @@ export function TaskFormDialog({
                 </FormItem>
               )}
             />
-            <div className="grid grid-cols-3 gap-3">
-              <FormField
-                control={form.control}
-                name="start_date"
-                render={({ field }) => (
-                  <DateField
-                    label="Start date"
-                    value={field.value ?? ""}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="end_date"
-                render={({ field }) => (
-                  <DateField
-                    label="End date"
-                    value={field.value ?? ""}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="actual_end_date"
-                render={({ field }) => (
-                  <DateField
-                    label="Actual finish"
-                    value={field.value ?? ""}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-3 gap-3">
+                <FormField
+                  control={form.control}
+                  name="start_date"
+                  render={({ field }) => (
+                    <DateField
+                      label="Start date"
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                      disabled={lockDates}
+                    />
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="end_date"
+                  render={({ field }) => (
+                    <DateField
+                      label="End date"
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                      disabled={lockDates}
+                    />
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="actual_end_date"
+                  render={({ field }) => (
+                    <DateField
+                      label="Actual finish"
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                    />
+                  )}
+                />
+              </div>
+              {lockDates && (
+                <p className="text-[11px] text-muted-foreground">
+                  Dates are automatically calculated from sub-tasks.
+                </p>
+              )}
             </div>
             <DialogFooter>
               <Button
