@@ -232,7 +232,7 @@ function ProjectDetail() {
           </TabsList>
           <TabsContent value="kanban" className="mt-4">
             <KanbanBoard
-              tasks={tasks}
+              tasks={tasks.filter((t) => !(t as any).parent_task_id)}
               onTaskMove={handleTaskMove}
               onTaskClick={(t) => setSelectedTaskId(t.id)}
             />
