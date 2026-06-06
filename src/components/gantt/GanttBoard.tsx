@@ -409,6 +409,178 @@ export function GanttBoard({ projectId }: { projectId: string }) {
 
 
 
+  // ---- Mutations: persist drag changes ---------------------------------
+  const qc = useQueryClient();
+
+  const updateDatesMutation = useMutation({
+    mutationFn: async (
+      updates: { id: string; start_date: string; end_date: string }[],
+    ) => {
+      for (const u of updates) {
+        const { error } = await supabase
+          .from("tasks")
+          .update({ start_date: u.start_date, end_date: u.end_date })
+          .eq("id", u.id);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ["tasks", projectId] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to update dates"),
+  });
+
+  const updatePositionsMutation = useMutation({
+    mutationFn: async (updates: { id: string; position: number }[]) => {
+      for (const u of updates) {
+        const { error } = await supabase
+          .from("tasks")
+          .update({ position: u.position })
+          .eq("id", u.id);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ["tasks", projectId] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to reorder"),
+  });
+
+  // Map task id -> [self, ...all descendant ids]
+  const descendantsMap = useMemo(() => {
+    const m = new Map<string, string[]>();
+    const collect = (n: TreeNode): string[] => {
+      const ids: string[] = [n.id];
+      for (const c of n.children) ids.push(...collect(c));
+      m.set(n.id, ids);
+      return ids;
+    };
+    tree.forEach(collect);
+    return m;
+  }, [tree]);
+
+  // ---- Horizontal drag (date shift) ------------------------------------
+  const [hDrag, setHDrag] = useState<{ id: string; deltaDays: number } | null>(
+    null,
+  );
+  const hDragRef = useRef<{
+    id: string;
+    startX: number;
+    ids: string[];
+  } | null>(null);
+
+  const onBarPointerDown = (e: React.PointerEvent, task: TreeNode) => {
+    if (!task.start_date || !task.end_date) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    hDragRef.current = {
+      id: task.id,
+      startX: e.clientX,
+      ids: descendantsMap.get(task.id) ?? [task.id],
+    };
+    setHDrag({ id: task.id, deltaDays: 0 });
+  };
+
+  const onBarPointerMove = (e: React.PointerEvent) => {
+    const s = hDragRef.current;
+    if (!s) return;
+    const deltaDays = Math.round((e.clientX - s.startX) / dayWidth);
+    setHDrag({ id: s.id, deltaDays });
+  };
+
+  const onBarPointerUp = (e: React.PointerEvent) => {
+    const s = hDragRef.current;
+    if (!s) return;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {}
+    const deltaDays = Math.round((e.clientX - s.startX) / dayWidth);
+    hDragRef.current = null;
+    setHDrag(null);
+    if (deltaDays === 0) return;
+    const updates: { id: string; start_date: string; end_date: string }[] = [];
+    for (const id of s.ids) {
+      const t = tasks.find((x) => x.id === id);
+      if (!t) continue;
+      const ns = parseDate(t.start_date);
+      const ne = parseDate(t.end_date);
+      if (!ns || !ne) continue;
+      updates.push({
+        id,
+        start_date: toISODate(addDays(ns, deltaDays)),
+        end_date: toISODate(addDays(ne, deltaDays)),
+      });
+    }
+    if (updates.length) updateDatesMutation.mutate(updates);
+  };
+
+  const draggingIds = useMemo(() => {
+    if (!hDrag) return null;
+    return new Set(descendantsMap.get(hDrag.id) ?? [hDrag.id]);
+  }, [hDrag, descendantsMap]);
+
+  // ---- Vertical drag (top-level row reorder) ---------------------------
+  const topLevel = tree;
+  const [vDrag, setVDrag] = useState<{
+    id: string;
+    overIdx: number;
+  } | null>(null);
+  const vDragRef = useRef<{ id: string; fromIdx: number } | null>(null);
+
+  const onRowHandleDown = (e: React.PointerEvent, task: TreeNode) => {
+    if (task.depth > 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    const fromIdx = topLevel.findIndex((t) => t.id === task.id);
+    vDragRef.current = { id: task.id, fromIdx };
+    setVDrag({ id: task.id, overIdx: fromIdx });
+  };
+
+  const onRowHandleMove = (e: React.PointerEvent) => {
+    const s = vDragRef.current;
+    if (!s || !leftRef.current) return;
+    const rect = leftRef.current.getBoundingClientRect();
+    const y = e.clientY - rect.top + leftRef.current.scrollTop;
+    // Compute top-level row tops based on current visible order
+    const rowTops = topLevel.map(
+      (r) => visible.findIndex((v) => v.id === r.id) * ROW_H,
+    );
+    let idx = topLevel.length;
+    for (let i = 0; i < rowTops.length; i++) {
+      if (y < rowTops[i] + ROW_H / 2) {
+        idx = i;
+        break;
+      }
+    }
+    setVDrag({ id: s.id, overIdx: idx });
+  };
+
+  const onRowHandleUp = (e: React.PointerEvent) => {
+    const s = vDragRef.current;
+    const over = vDrag?.overIdx ?? null;
+    try {
+      (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
+    } catch {}
+    vDragRef.current = null;
+    setVDrag(null);
+    if (!s || over === null) return;
+    const fromIdx = s.fromIdx;
+    if (over === fromIdx || over === fromIdx + 1) return;
+    const newOrder = [...topLevel];
+    const [moved] = newOrder.splice(fromIdx, 1);
+    const insertAt = over > fromIdx ? over - 1 : over;
+    newOrder.splice(insertAt, 0, moved);
+    const updates = newOrder.map((t, i) => ({
+      id: t.id,
+      position: (i + 1) * 1000,
+    }));
+    updatePositionsMutation.mutate(updates);
+  };
+
   const toggleCollapse = (id: string) => {
     setCollapsed((prev) => {
       const n = new Set(prev);
@@ -417,6 +589,8 @@ export function GanttBoard({ projectId }: { projectId: string }) {
       return n;
     });
   };
+
+
 
   if (isLoading) {
     return (
