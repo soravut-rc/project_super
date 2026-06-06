@@ -123,6 +123,8 @@ type Props = {
   defaults?: TaskFormDefaults;
   /** Title shown in the dialog header. */
   titleLabel?: string;
+  /** When true, lock start/end pickers (used for parent tasks with sub-tasks). */
+  lockDates?: boolean;
 };
 
 export function TaskFormDialog({
