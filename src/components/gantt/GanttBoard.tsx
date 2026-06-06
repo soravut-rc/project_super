@@ -660,15 +660,23 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                 <div className="flex items-center px-2">Actual End</div>
               </div>
               {/* Body */}
-              <div ref={leftRef} className="overflow-y-auto flex-1">
+              <div
+                ref={leftRef}
+                className="overflow-y-auto flex-1 relative"
+                onPointerMove={onRowHandleMove}
+              >
                 <div style={{ height: contentHeight }}>
                   {visible.map((t) => {
                     const hasChildren = t.children.length > 0;
                     const isCollapsed = collapsed.has(t.id);
+                    const isTopLevel = t.depth === 0;
                     return (
                       <div
                         key={t.id}
-                        className="grid items-center border-b text-sm hover:bg-muted/40"
+                        className={cn(
+                          "grid items-center border-b text-sm hover:bg-muted/40",
+                          vDrag?.id === t.id && "opacity-40",
+                        )}
                         style={{
                           gridTemplateColumns: "1fr 90px 90px 90px",
                           height: ROW_H,
@@ -676,8 +684,22 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                       >
                         <div
                           className="flex items-center gap-1 px-3 truncate"
-                          style={{ paddingLeft: 12 + t.depth * 18 }}
+                          style={{ paddingLeft: 4 + t.depth * 18 }}
                         >
+                          {isTopLevel ? (
+                            <button
+                              type="button"
+                              onPointerDown={(e) => onRowHandleDown(e, t)}
+                              onPointerUp={onRowHandleUp}
+                              className="size-4 inline-flex items-center justify-center text-muted-foreground hover:text-foreground cursor-grab active:cursor-grabbing touch-none"
+                              aria-label="Reorder"
+                              title="Drag to reorder"
+                            >
+                              <GripVertical className="size-3.5" />
+                            </button>
+                          ) : (
+                            <span className="size-4 inline-block" />
+                          )}
                           {hasChildren ? (
                             <button
                               type="button"
@@ -722,6 +744,20 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                       </div>
                     );
                   })}
+                  {/* Drop indicator for vertical reorder */}
+                  {vDrag && (() => {
+                    const insertIdx = vDrag.overIdx;
+                    const topPx =
+                      insertIdx >= topLevel.length
+                        ? contentHeight
+                        : visible.findIndex((v) => v.id === topLevel[insertIdx].id) * ROW_H;
+                    return (
+                      <div
+                        className="absolute left-0 right-0 h-0.5 bg-primary pointer-events-none z-30"
+                        style={{ top: topPx }}
+                      />
+                    );
+                  })()}
                   {issues.map((i) => (
                     <div
                       key={`i-${i.id}`}
