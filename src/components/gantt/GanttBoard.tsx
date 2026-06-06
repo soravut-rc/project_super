@@ -897,35 +897,50 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                     if (!s || !e) return null;
                     const startOff = Math.max(0, daysBetween(rangeStart, s));
                     const endOff = Math.max(startOff + 1, daysBetween(rangeStart, e) + 1);
-                    const left = startOff * dayWidth;
+                    const dragOffset =
+                      draggingIds?.has(t.id) && hDrag
+                        ? hDrag.deltaDays * dayWidth
+                        : 0;
+                    const left = startOff * dayWidth + dragOffset;
                     const width = Math.max(4, (endOff - startOff) * dayWidth);
                     const top = rowIdx * ROW_H + 6;
                     const barH = ROW_H - 14;
                     const progress = Math.max(0, Math.min(100, t.progress ?? 0));
+                    const isDragging = hDrag?.id === t.id;
                     return (
                       <div key={`bar-${t.id}`}>
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <div
+                              onPointerDown={(ev) => onBarPointerDown(ev, t)}
+                              onPointerMove={onBarPointerMove}
+                              onPointerUp={onBarPointerUp}
                               className={cn(
-                                "absolute rounded-md shadow-sm cursor-pointer",
+                                "absolute rounded-md shadow-sm cursor-grab active:cursor-grabbing select-none touch-none",
                                 hasChildren
                                   ? "bg-foreground/80 border border-foreground"
                                   : "bg-primary/30 border border-primary/60",
+                                isDragging && "ring-2 ring-primary z-20",
                               )}
                               style={{ left, width, top, height: barH }}
                             >
                               {!hasChildren && (
                                 <div
-                                  className="h-full rounded-md bg-primary"
+                                  className="h-full rounded-md bg-primary pointer-events-none"
                                   style={{ width: `${progress}%` }}
                                 />
                               )}
                               {hasChildren && (
                                 <>
-                                  <div className="absolute left-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground" />
-                                  <div className="absolute right-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground" />
+                                  <div className="absolute left-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground pointer-events-none" />
+                                  <div className="absolute right-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground pointer-events-none" />
                                 </>
+                              )}
+                              {isDragging && hDrag && hDrag.deltaDays !== 0 && (
+                                <div className="absolute -top-5 left-0 text-[10px] font-semibold text-primary bg-background border rounded px-1 pointer-events-none whitespace-nowrap">
+                                  {hDrag.deltaDays > 0 ? "+" : ""}
+                                  {hDrag.deltaDays}d
+                                </div>
                               )}
                             </div>
                           </TooltipTrigger>
