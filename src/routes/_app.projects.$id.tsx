@@ -19,7 +19,6 @@ import { format } from "date-fns";
 import { cn } from "@/lib/utils";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
-import { ALL_PRIORITIES } from "@/lib/status";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
 import { GanttBoard } from "@/components/gantt/GanttBoard";
 import { CostSheet } from "@/components/costs/CostSheet";
@@ -36,16 +35,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from "@/components/ui/form";
-import { Input } from "@/components/ui/input";
-import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
 import {
   Select,
