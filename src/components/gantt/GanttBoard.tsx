@@ -150,7 +150,6 @@ function flatten(
 }
 
 export function GanttBoard({ projectId }: { projectId: string }) {
-  const qc = useQueryClient();
   const tasksKey = ["gantt-tasks", projectId] as const;
   const issuesKey = ["gantt-issues", projectId] as const;
   const risksKey = ["gantt-risks", projectId] as const;
