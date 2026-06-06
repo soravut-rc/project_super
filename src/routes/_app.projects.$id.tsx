@@ -884,6 +884,25 @@ function TaskDetailDialog({
           }}
         />
       )}
+
+      {/* Edit sub-task — unified form */}
+      {editingChild && (
+        <TaskFormDialog
+          open={!!editingChild}
+          onOpenChange={(o) => !o && setEditingChild(null)}
+          mode="edit"
+          projectId={projectId}
+          userId={userId}
+          parentTaskId={task?.id ?? null}
+          defaults={{
+            id: editingChild.id,
+            title: editingChild.title,
+            start_date: editingChild.start_date ?? "",
+            end_date: editingChild.end_date ?? "",
+            actual_end_date: editingChild.actual_end_date ?? "",
+          }}
+        />
+      )}
     </>
   );
 }
