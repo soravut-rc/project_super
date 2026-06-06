@@ -267,9 +267,10 @@ function ProjectDetail() {
       </div>
 
       {user && (
-        <AddTaskDialog
+        <TaskFormDialog
           open={adding}
           onOpenChange={setAdding}
+          mode="create"
           projectId={id}
           userId={user.id}
         />
