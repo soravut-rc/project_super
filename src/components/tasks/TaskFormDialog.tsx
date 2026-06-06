@@ -280,40 +280,49 @@ export function TaskFormDialog({
                 </FormItem>
               )}
             />
-            <div className="grid grid-cols-3 gap-3">
-              <FormField
-                control={form.control}
-                name="start_date"
-                render={({ field }) => (
-                  <DateField
-                    label="Start date"
-                    value={field.value ?? ""}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="end_date"
-                render={({ field }) => (
-                  <DateField
-                    label="End date"
-                    value={field.value ?? ""}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
-              <FormField
-                control={form.control}
-                name="actual_end_date"
-                render={({ field }) => (
-                  <DateField
-                    label="Actual finish"
-                    value={field.value ?? ""}
-                    onChange={field.onChange}
-                  />
-                )}
-              />
+            <div className="space-y-1.5">
+              <div className="grid grid-cols-3 gap-3">
+                <FormField
+                  control={form.control}
+                  name="start_date"
+                  render={({ field }) => (
+                    <DateField
+                      label="Start date"
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                      disabled={lockDates}
+                    />
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="end_date"
+                  render={({ field }) => (
+                    <DateField
+                      label="End date"
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                      disabled={lockDates}
+                    />
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="actual_end_date"
+                  render={({ field }) => (
+                    <DateField
+                      label="Actual finish"
+                      value={field.value ?? ""}
+                      onChange={field.onChange}
+                    />
+                  )}
+                />
+              </div>
+              {lockDates && (
+                <p className="text-[11px] text-muted-foreground">
+                  Dates are automatically calculated from sub-tasks.
+                </p>
+              )}
             </div>
             <DialogFooter>
               <Button
