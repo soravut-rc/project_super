@@ -552,10 +552,17 @@ function TaskDetailDialog({
       taskId: string;
       start_date: string | null;
       end_date: string | null;
+      actual_end_date?: string | null;
     }) => {
       const { error } = await supabase
         .from("tasks")
-        .update({ start_date: v.start_date, end_date: v.end_date })
+        .update({
+          start_date: v.start_date,
+          end_date: v.end_date,
+          ...(v.actual_end_date !== undefined
+            ? { actual_end_date: v.actual_end_date }
+            : {}),
+        } as any)
         .eq("id", v.taskId);
       if (error) throw error;
     },
@@ -566,20 +573,19 @@ function TaskDetailDialog({
       ]);
       const prevTasks = qc.getQueryData<KanbanTask[]>(tasksKey);
       const prevGantt = qc.getQueryData<any[]>(ganttKey);
-      qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
-        (prev ?? []).map((t) =>
-          t.id === v.taskId
-            ? { ...t, start_date: v.start_date, end_date: v.end_date }
-            : t,
-        ),
-      );
-      qc.setQueryData<any[]>(ganttKey, (prev) =>
-        (prev ?? []).map((t) =>
-          t.id === v.taskId
-            ? { ...t, start_date: v.start_date, end_date: v.end_date }
-            : t,
-        ),
-      );
+      const patch = (t: any) =>
+        t.id === v.taskId
+          ? {
+              ...t,
+              start_date: v.start_date,
+              end_date: v.end_date,
+              ...(v.actual_end_date !== undefined
+                ? { actual_end_date: v.actual_end_date }
+                : {}),
+            }
+          : t;
+      qc.setQueryData<KanbanTask[]>(tasksKey, (prev) => (prev ?? []).map(patch));
+      qc.setQueryData<any[]>(ganttKey, (prev) => (prev ?? []).map(patch));
       return { prevTasks, prevGantt };
     },
     onError: (e: any, _v, ctx) => {
