@@ -30,6 +30,7 @@ import { RiskRegister } from "@/components/risks/RiskRegister";
 import { IssueBoard } from "@/components/issues/IssueBoard";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { SubtaskChecklist } from "@/components/subtasks/SubtaskChecklist";
+import { TaskFormDialog } from "@/components/tasks/TaskFormDialog";
 import {
   Dialog,
   DialogContent,
