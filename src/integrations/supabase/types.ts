@@ -361,12 +361,14 @@ export type Database = {
       }
       tasks: {
         Row: {
+          actual_end_date: string | null
           assignee: string | null
           created_at: string
           created_by: string | null
           description: string | null
           end_date: string | null
           id: string
+          parent_task_id: string | null
           position: number
           priority: Database["public"]["Enums"]["task_priority"]
           progress: number
@@ -377,12 +379,14 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          actual_end_date?: string | null
           assignee?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
           end_date?: string | null
           id?: string
+          parent_task_id?: string | null
           position?: number
           priority?: Database["public"]["Enums"]["task_priority"]
           progress?: number
@@ -393,12 +397,14 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          actual_end_date?: string | null
           assignee?: string | null
           created_at?: string
           created_by?: string | null
           description?: string | null
           end_date?: string | null
           id?: string
+          parent_task_id?: string | null
           position?: number
           priority?: Database["public"]["Enums"]["task_priority"]
           progress?: number
@@ -409,6 +415,13 @@ export type Database = {
           updated_at?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "tasks_parent_task_id_fkey"
+            columns: ["parent_task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "tasks_project_id_fkey"
             columns: ["project_id"]
