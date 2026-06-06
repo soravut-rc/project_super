@@ -646,104 +646,208 @@ function TaskDetailDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
-        {task && (
-          <>
-            <DialogHeader>
-              <DialogTitle className="font-serif text-xl">
-                {task.title}
-              </DialogTitle>
-              {task.description && (
-                <DialogDescription>{task.description}</DialogDescription>
-              )}
-            </DialogHeader>
-            <div className="grid grid-cols-2 gap-3 pt-2">
-              <TaskDatePicker
-                label="Start date"
-                value={task.start_date}
-                onChange={(d) =>
-                  updateDates.mutate({
-                    taskId: task.id,
-                    start_date: d,
-                    end_date: task.end_date,
-                  })
-                }
-              />
-              <TaskDatePicker
-                label="End date"
-                value={task.end_date}
-                onChange={(d) =>
-                  updateDates.mutate({
-                    taskId: task.id,
-                    start_date: task.start_date,
-                    end_date: d,
-                  })
-                }
-              />
-            </div>
-            <div className="pt-3">
-              <div className="flex items-center justify-between mb-2">
-                <span className="text-xs text-muted-foreground">Progress</span>
-                <span className="text-xs font-medium tabular-nums">
-                  {task.progress ?? 0}%
-                </span>
-              </div>
-              <Slider
-                value={[task.progress ?? 0]}
-                min={0}
-                max={100}
-                step={5}
-                onValueChange={(v) =>
-                  qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
-                    (prev ?? []).map((t) =>
-                      t.id === task.id ? { ...t, progress: v[0] } : t,
-                    ),
-                  )
-                }
-                onValueCommit={(v) =>
-                  updateProgress.mutate({ taskId: task.id, progress: v[0] })
-                }
-              />
-            </div>
-            <div className="pt-2">
-              <SubtaskChecklist taskId={task.id} />
-            </div>
-            <div className="pt-4 mt-2 border-t flex justify-end">
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
+    <>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+          {task && (
+            <>
+              <DialogHeader>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <DialogTitle className="font-serif text-xl">
+                      {task.title}
+                    </DialogTitle>
+                    {task.description && (
+                      <DialogDescription>{task.description}</DialogDescription>
+                    )}
+                  </div>
                   <Button
+                    type="button"
                     variant="outline"
                     size="sm"
-                    className="text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
+                    onClick={() => setEditing(true)}
                   >
-                    <Trash2 className="size-3.5" /> Delete task
+                    Edit
                   </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Delete this task?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      Are you sure you want to delete this task? All associated
-                      subtasks will be permanently removed.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                      onClick={() => deleteTask.mutate(task.id)}
+                </div>
+              </DialogHeader>
+              <div className="grid grid-cols-3 gap-3 pt-2">
+                <TaskDatePicker
+                  label="Start date"
+                  value={task.start_date}
+                  onChange={(d) =>
+                    updateDates.mutate({
+                      taskId: task.id,
+                      start_date: d,
+                      end_date: task.end_date,
+                      actual_end_date: (task as any).actual_end_date ?? null,
+                    })
+                  }
+                />
+                <TaskDatePicker
+                  label="End date"
+                  value={task.end_date}
+                  onChange={(d) =>
+                    updateDates.mutate({
+                      taskId: task.id,
+                      start_date: task.start_date,
+                      end_date: d,
+                      actual_end_date: (task as any).actual_end_date ?? null,
+                    })
+                  }
+                />
+                <TaskDatePicker
+                  label="Actual finish"
+                  value={(task as any).actual_end_date ?? null}
+                  onChange={(d) =>
+                    updateDates.mutate({
+                      taskId: task.id,
+                      start_date: task.start_date,
+                      end_date: task.end_date,
+                      actual_end_date: d,
+                    })
+                  }
+                />
+              </div>
+              <div className="pt-3">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs text-muted-foreground">Progress</span>
+                  <span className="text-xs font-medium tabular-nums">
+                    {task.progress ?? 0}%
+                  </span>
+                </div>
+                <Slider
+                  value={[task.progress ?? 0]}
+                  min={0}
+                  max={100}
+                  step={5}
+                  onValueChange={(v) =>
+                    qc.setQueryData<KanbanTask[]>(tasksKey, (prev) =>
+                      (prev ?? []).map((t) =>
+                        t.id === task.id ? { ...t, progress: v[0] } : t,
+                      ),
+                    )
+                  }
+                  onValueCommit={(v) =>
+                    updateProgress.mutate({ taskId: task.id, progress: v[0] })
+                  }
+                />
+              </div>
+
+              {/* Sub-tasks (full child tasks with date fields) */}
+              <div className="pt-3 border-t">
+                <div className="flex items-center justify-between mb-2">
+                  <h3 className="text-sm font-medium">Sub-tasks</h3>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setAddingChild(true)}
+                  >
+                    <Plus className="size-3.5" /> Add sub-task
+                  </Button>
+                </div>
+                {childTasks.length === 0 ? (
+                  <div className="text-xs text-muted-foreground italic">
+                    No sub-tasks yet.
+                  </div>
+                ) : (
+                  <ul className="space-y-1">
+                    {childTasks.map((c) => (
+                      <li
+                        key={c.id}
+                        className="flex items-center justify-between rounded-md border px-2 py-1.5 text-xs"
+                      >
+                        <span className="truncate font-medium">{c.title}</span>
+                        <span className="text-muted-foreground tabular-nums shrink-0">
+                          {c.start_date ?? "—"} → {c.end_date ?? "—"}
+                          {c.actual_end_date && (
+                            <span className="ml-2 text-emerald-600 dark:text-emerald-400">
+                              ✓ {c.actual_end_date}
+                            </span>
+                          )}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+
+              <div className="pt-2">
+                <SubtaskChecklist taskId={task.id} />
+              </div>
+              <div className="pt-4 mt-2 border-t flex justify-end">
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="text-destructive border-destructive/40 hover:bg-destructive/10 hover:text-destructive"
                     >
-                      Delete
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            </div>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+                      <Trash2 className="size-3.5" /> Delete task
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Delete this task?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        Are you sure you want to delete this task? All associated
+                        subtasks will be permanently removed.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction
+                        className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                        onClick={() => deleteTask.mutate(task.id)}
+                      >
+                        Delete
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit task — unified form */}
+      {task && (
+        <TaskFormDialog
+          open={editing}
+          onOpenChange={setEditing}
+          mode="edit"
+          projectId={projectId}
+          userId={userId}
+          defaults={{
+            id: task.id,
+            title: task.title,
+            description: task.description ?? "",
+            priority: task.priority,
+            start_date: task.start_date ?? "",
+            end_date: task.end_date ?? "",
+            actual_end_date: (task as any).actual_end_date ?? "",
+          }}
+        />
+      )}
+
+      {/* Add sub-task — same form, inherits parent dates */}
+      {task && (
+        <TaskFormDialog
+          open={addingChild}
+          onOpenChange={setAddingChild}
+          mode="create"
+          projectId={projectId}
+          userId={userId}
+          parentTaskId={task.id}
+          defaults={{
+            start_date: task.start_date ?? "",
+            end_date: task.end_date ?? "",
+          }}
+        />
+      )}
+    </>
   );
 }
 
