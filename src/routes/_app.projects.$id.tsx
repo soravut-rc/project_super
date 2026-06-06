@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarIcon, Pencil, Plus, Settings, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarIcon, GripVertical, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -87,6 +87,7 @@ function ProjectDetail() {
         )
         .eq("project_id", id)
         .order("status")
+        .order("sort_order", { ascending: true, nullsFirst: false } as any)
         .order("position", { ascending: true })
         .order("created_at", { ascending: true });
       if (error) throw error;
@@ -547,11 +548,49 @@ function TaskDetailDialog({
         .from("tasks")
         .select("id, title, start_date, end_date, actual_end_date, status")
         .eq("parent_task_id", task!.id)
+        .order("sort_order", { ascending: true, nullsFirst: false } as any)
         .order("position", { ascending: true });
       if (error) throw error;
       return (data ?? []) as any;
     },
   });
+
+  const reorderChildren = useMutation({
+    mutationFn: async (updates: { id: string; sort_order: number }[]) => {
+      for (const u of updates) {
+        const { error } = await supabase
+          .from("tasks")
+          .update({ sort_order: u.sort_order } as any)
+          .eq("id", u.id);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["child-tasks", task?.id ?? "none"] });
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ganttKey });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to reorder"),
+  });
+
+  const [dragChildId, setDragChildId] = useState<string | null>(null);
+  const [overChildId, setOverChildId] = useState<string | null>(null);
+
+  function handleChildDrop(targetId: string) {
+    const src = dragChildId;
+    setDragChildId(null);
+    setOverChildId(null);
+    if (!src || src === targetId) return;
+    const ids = childTasks.map((c) => c.id);
+    const from = ids.indexOf(src);
+    const to = ids.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    const next = [...ids];
+    const [m] = next.splice(from, 1);
+    next.splice(to, 0, m);
+    const updates = next.map((cid, i) => ({ id: cid, sort_order: (i + 1) * 1000 }));
+    reorderChildren.mutate(updates);
+  }
 
 
   const updateDates = useMutation({
@@ -766,48 +805,84 @@ function TaskDetailDialog({
                   </div>
                 ) : (
                   <ul className="space-y-1">
-                    {childTasks.map((c) => (
-                      <li
-                        key={c.id}
-                        className="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs"
-                      >
-                        <span className="truncate font-medium flex-1 min-w-0">{c.title}</span>
-                        <span className="text-muted-foreground tabular-nums shrink-0">
-                          {c.start_date ?? "—"} → {c.end_date ?? "—"}
-                          {c.actual_end_date && (
-                            <span className="ml-2 text-emerald-600 dark:text-emerald-400">
-                              ✓ {c.actual_end_date}
-                            </span>
+                    {childTasks.map((c) => {
+                      const isDragging = dragChildId === c.id;
+                      const isOver = overChildId === c.id && dragChildId && dragChildId !== c.id;
+                      return (
+                        <li
+                          key={c.id}
+                          draggable
+                          onDragStart={(e) => {
+                            setDragChildId(c.id);
+                            e.dataTransfer.effectAllowed = "move";
+                          }}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            e.dataTransfer.dropEffect = "move";
+                            if (overChildId !== c.id) setOverChildId(c.id);
+                          }}
+                          onDragLeave={() => {
+                            if (overChildId === c.id) setOverChildId(null);
+                          }}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            handleChildDrop(c.id);
+                          }}
+                          onDragEnd={() => {
+                            setDragChildId(null);
+                            setOverChildId(null);
+                          }}
+                          className={cn(
+                            "flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs bg-background transition",
+                            isDragging && "opacity-40",
+                            isOver && "border-primary border-t-2",
                           )}
-                        </span>
-                        <div className="flex items-center gap-0.5 shrink-0">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="size-7 p-0"
-                            onClick={() => setEditingChild(c)}
-                            aria-label="Edit sub-task"
+                        >
+                          <span
+                            className="size-5 inline-flex items-center justify-center text-muted-foreground cursor-grab active:cursor-grabbing shrink-0"
+                            aria-label="Drag to reorder"
+                            title="Drag to reorder"
                           >
-                            <Pencil className="size-3.5" />
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="size-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
-                            onClick={() => {
-                              if (confirm(`Delete sub-task "${c.title}"?`)) {
-                                deleteChild.mutate(c.id);
-                              }
-                            }}
-                            aria-label="Delete sub-task"
-                          >
-                            <Trash2 className="size-3.5" />
-                          </Button>
-                        </div>
-                      </li>
-                    ))}
+                            <GripVertical className="size-3.5" />
+                          </span>
+                          <span className="truncate font-medium flex-1 min-w-0">{c.title}</span>
+                          <span className="text-muted-foreground tabular-nums shrink-0">
+                            {c.start_date ?? "—"} → {c.end_date ?? "—"}
+                            {c.actual_end_date && (
+                              <span className="ml-2 text-emerald-600 dark:text-emerald-400">
+                                ✓ {c.actual_end_date}
+                              </span>
+                            )}
+                          </span>
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="size-7 p-0"
+                              onClick={() => setEditingChild(c)}
+                              aria-label="Edit sub-task"
+                            >
+                              <Pencil className="size-3.5" />
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="size-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => {
+                                if (confirm(`Delete sub-task "${c.title}"?`)) {
+                                  deleteChild.mutate(c.id);
+                                }
+                              }}
+                              aria-label="Delete sub-task"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          </div>
+                        </li>
+                      );
+                    })}
                   </ul>
                 )}
               </div>
