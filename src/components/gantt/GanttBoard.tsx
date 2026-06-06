@@ -1,11 +1,13 @@
 import { useMemo, useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, ChevronDown, Flag, AlertTriangle, GripVertical } from "lucide-react";
+import { ChevronRight, ChevronDown, Flag, AlertTriangle, GripVertical, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/use-auth";
+import { TaskFormDialog } from "@/components/tasks/TaskFormDialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
