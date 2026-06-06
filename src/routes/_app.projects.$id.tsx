@@ -508,6 +508,27 @@ function TaskDetailDialog({
   const ganttKey = ["gantt-tasks", projectId] as const;
   const [editing, setEditing] = useState(false);
   const [addingChild, setAddingChild] = useState(false);
+  const [editingChild, setEditingChild] = useState<{
+    id: string;
+    title: string;
+    start_date: string | null;
+    end_date: string | null;
+    actual_end_date: string | null;
+  } | null>(null);
+
+  const deleteChild = useMutation({
+    mutationFn: async (childId: string) => {
+      const { error } = await supabase.from("tasks").delete().eq("id", childId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Sub-task deleted");
+      qc.invalidateQueries({ queryKey: ["child-tasks", task?.id ?? "none"] });
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ganttKey });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Could not delete sub-task"),
+  });
 
   const { data: childTasks = [] } = useQuery<
     Array<{
