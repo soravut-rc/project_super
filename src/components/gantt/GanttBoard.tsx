@@ -156,9 +156,11 @@ export function GanttBoard({ projectId }: { projectId: string }) {
   const tasksKey = ["gantt-tasks", projectId] as const;
   const issuesKey = ["gantt-issues", projectId] as const;
   const risksKey = ["gantt-risks", projectId] as const;
+  const { user } = useAuth();
 
   const [zoom, setZoom] = useState<Zoom>("week");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [addingChildFor, setAddingChildFor] = useState<TreeNode | null>(null);
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
 
