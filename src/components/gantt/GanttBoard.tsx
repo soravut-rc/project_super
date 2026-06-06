@@ -929,12 +929,25 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                     if (!s || !e) return null;
                     const startOff = Math.max(0, daysBetween(rangeStart, s));
                     const endOff = Math.max(startOff + 1, daysBetween(rangeStart, e) + 1);
-                    const dragOffset =
-                      draggingIds?.has(t.id) && hDrag
-                        ? hDrag.deltaDays * dayWidth
-                        : 0;
-                    const left = startOff * dayWidth + dragOffset;
-                    const width = Math.max(4, (endOff - startOff) * dayWidth);
+                    const isThisDragging = !!hDrag && draggingIds?.has(t.id);
+                    const delta = hDrag?.deltaDays ?? 0;
+                    let leftOffPx = 0;
+                    let widthDeltaPx = 0;
+                    if (isThisDragging && hDrag) {
+                      if (hDrag.mode === "move") {
+                        leftOffPx = delta * dayWidth;
+                      } else if (hDrag.mode === "resize-l") {
+                        leftOffPx = delta * dayWidth;
+                        widthDeltaPx = -delta * dayWidth;
+                      } else if (hDrag.mode === "resize-r") {
+                        widthDeltaPx = delta * dayWidth;
+                      }
+                    }
+                    const left = startOff * dayWidth + leftOffPx;
+                    const width = Math.max(
+                      4,
+                      (endOff - startOff) * dayWidth + widthDeltaPx,
+                    );
                     const top = rowIdx * ROW_H + 6;
                     const barH = ROW_H - 14;
                     const progress = Math.max(0, Math.min(100, t.progress ?? 0));
@@ -944,11 +957,8 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <div
-                              onPointerDown={(ev) => onBarPointerDown(ev, t)}
-                              onPointerMove={onBarPointerMove}
-                              onPointerUp={onBarPointerUp}
                               className={cn(
-                                "absolute rounded-md shadow-sm cursor-grab active:cursor-grabbing select-none touch-none",
+                                "absolute rounded-md shadow-sm select-none touch-none group",
                                 hasChildren
                                   ? "bg-foreground/80 border border-foreground"
                                   : "bg-primary/30 border border-primary/60",
@@ -956,6 +966,13 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                               )}
                               style={{ left, width, top, height: barH }}
                             >
+                              {/* Move handle (center) */}
+                              <div
+                                onPointerDown={(ev) => onBarPointerDown(ev, t)}
+                                onPointerMove={onBarPointerMove}
+                                onPointerUp={onBarPointerUp}
+                                className="absolute inset-x-1.5 inset-y-0 cursor-grab active:cursor-grabbing"
+                              />
                               {!hasChildren && (
                                 <div
                                   className="h-full rounded-md bg-primary pointer-events-none"
@@ -968,8 +985,29 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                                   <div className="absolute right-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground pointer-events-none" />
                                 </>
                               )}
+                              {/* Left resize handle */}
+                              <div
+                                onPointerDown={(ev) => onResizeLeftDown(ev, t)}
+                                onPointerMove={onBarPointerMove}
+                                onPointerUp={onBarPointerUp}
+                                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-foreground/40 opacity-0 group-hover:opacity-100 rounded-l-md z-10"
+                                title="Drag to change start date"
+                              />
+                              {/* Right resize handle */}
+                              <div
+                                onPointerDown={(ev) => onResizeRightDown(ev, t)}
+                                onPointerMove={onBarPointerMove}
+                                onPointerUp={onBarPointerUp}
+                                className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-foreground/40 opacity-0 group-hover:opacity-100 rounded-r-md z-10"
+                                title="Drag to change end date"
+                              />
                               {isDragging && hDrag && hDrag.deltaDays !== 0 && (
-                                <div className="absolute -top-5 left-0 text-[10px] font-semibold text-primary bg-background border rounded px-1 pointer-events-none whitespace-nowrap">
+                                <div className="absolute -top-5 left-0 text-[10px] font-semibold text-primary bg-background border rounded px-1 pointer-events-none whitespace-nowrap z-20">
+                                  {hDrag.mode === "resize-l"
+                                    ? "start "
+                                    : hDrag.mode === "resize-r"
+                                      ? "end "
+                                      : ""}
                                   {hDrag.deltaDays > 0 ? "+" : ""}
                                   {hDrag.deltaDays}d
                                 </div>
