@@ -87,6 +87,7 @@ function ProjectDetail() {
         )
         .eq("project_id", id)
         .order("status")
+        .order("sort_order", { ascending: true, nullsFirst: false } as any)
         .order("position", { ascending: true })
         .order("created_at", { ascending: true });
       if (error) throw error;
@@ -547,11 +548,49 @@ function TaskDetailDialog({
         .from("tasks")
         .select("id, title, start_date, end_date, actual_end_date, status")
         .eq("parent_task_id", task!.id)
+        .order("sort_order", { ascending: true, nullsFirst: false } as any)
         .order("position", { ascending: true });
       if (error) throw error;
       return (data ?? []) as any;
     },
   });
+
+  const reorderChildren = useMutation({
+    mutationFn: async (updates: { id: string; sort_order: number }[]) => {
+      for (const u of updates) {
+        const { error } = await supabase
+          .from("tasks")
+          .update({ sort_order: u.sort_order } as any)
+          .eq("id", u.id);
+        if (error) throw error;
+      }
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["child-tasks", task?.id ?? "none"] });
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ganttKey });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to reorder"),
+  });
+
+  const [dragChildId, setDragChildId] = useState<string | null>(null);
+  const [overChildId, setOverChildId] = useState<string | null>(null);
+
+  function handleChildDrop(targetId: string) {
+    const src = dragChildId;
+    setDragChildId(null);
+    setOverChildId(null);
+    if (!src || src === targetId) return;
+    const ids = childTasks.map((c) => c.id);
+    const from = ids.indexOf(src);
+    const to = ids.indexOf(targetId);
+    if (from < 0 || to < 0) return;
+    const next = [...ids];
+    const [m] = next.splice(from, 1);
+    next.splice(to, 0, m);
+    const updates = next.map((cid, i) => ({ id: cid, sort_order: (i + 1) * 1000 }));
+    reorderChildren.mutate(updates);
+  }
 
 
   const updateDates = useMutation({
