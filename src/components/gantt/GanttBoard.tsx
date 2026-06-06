@@ -706,7 +706,7 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                       <div
                         key={t.id}
                         className={cn(
-                          "grid items-center border-b text-sm hover:bg-muted/40",
+                          "group grid items-center border-b text-sm hover:bg-muted/40",
                           vDrag?.id === t.id && "opacity-40",
                         )}
                         style={{
@@ -750,13 +750,24 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                           )}
                           <span
                             className={cn(
-                              "truncate",
+                              "truncate flex-1 min-w-0",
                               hasChildren && "font-semibold",
                             )}
                             title={t.title}
                           >
                             {t.title}
                           </span>
+                          {isTopLevel && (
+                            <button
+                              type="button"
+                              onClick={() => setAddingChildFor(t)}
+                              className="size-5 inline-flex items-center justify-center text-muted-foreground hover:text-primary rounded opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                              aria-label="Add sub-task"
+                              title="Add sub-task"
+                            >
+                              <Plus className="size-3.5" />
+                            </button>
+                          )}
                         </div>
                         <div className="px-2 text-xs text-muted-foreground tabular-nums">
                           {t.start_date ?? "—"}
