@@ -1,10 +1,17 @@
-import { useMemo } from "react";
+import { useMemo, useState, useRef, useEffect } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Gantt, Task as GanttTask, ViewMode } from "gantt-task-react";
-import "gantt-task-react/dist/index.css";
+import { ChevronRight, ChevronDown, Flag, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 
 import { supabase } from "@/integrations/supabase/client";
+import { cn } from "@/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 type DbTask = {
   id: string;
@@ -14,9 +21,9 @@ type DbTask = {
   progress: number | null;
   start_date: string | null;
   end_date: string | null;
+  actual_end_date: string | null;
+  parent_task_id: string | null;
 };
-
-type Dep = { task_id: string; depends_on_task_id: string };
 
 type DbIssue = {
   id: string;
@@ -30,7 +37,6 @@ type DbIssue = {
 type DbRisk = {
   id: string;
   title: string;
-  category: string | null;
   probability: number;
   impact: number;
   status: string;
@@ -40,22 +46,11 @@ type DbRisk = {
 };
 
 type Profile = { id: string; full_name: string | null; email: string | null };
+type Zoom = "day" | "week" | "month";
 
-type DateMove = {
-  taskId: string;
-  start_date: string;
-  end_date: string;
-};
-
-function toISODate(d: Date) {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
-const ISSUE_PREFIX = "issue::";
-const RISK_PREFIX = "risk::";
+const ROW_H = 36;
+const LEFT_W = 520;
+const HEADER_H = 56;
 
 const SEVERITY_COLOR: Record<string, string> = {
   Blocker: "#7f1d1d",
@@ -71,38 +66,112 @@ function riskSeverity(score: number): { label: string; color: string } {
   return { label: "Low", color: "#16a34a" };
 }
 
+function parseDate(s: string | null): Date | null {
+  if (!s) return null;
+  const d = new Date(`${s}T00:00:00`);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+function toISODate(d: Date) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function daysBetween(a: Date, b: Date) {
+  return Math.round((b.getTime() - a.getTime()) / 86400000);
+}
+
+function addDays(d: Date, n: number) {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+
+function startOfWeek(d: Date) {
+  const x = new Date(d);
+  const day = x.getDay();
+  x.setDate(x.getDate() - day);
+  return x;
+}
+
+function startOfMonth(d: Date) {
+  return new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
+const ZOOM_DAY_WIDTH: Record<Zoom, number> = {
+  day: 32,
+  week: 14,
+  month: 6,
+};
+
+const MONTH_NAMES = [
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
+
+type TreeNode = DbTask & { children: TreeNode[]; depth: number };
+
+function buildTree(tasks: DbTask[]): TreeNode[] {
+  const map = new Map<string, TreeNode>();
+  for (const t of tasks) map.set(t.id, { ...t, children: [], depth: 0 });
+  const roots: TreeNode[] = [];
+  for (const t of tasks) {
+    const node = map.get(t.id)!;
+    if (t.parent_task_id && map.has(t.parent_task_id)) {
+      const p = map.get(t.parent_task_id)!;
+      node.depth = p.depth + 1;
+      p.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+  // re-walk to fix depth for grandchildren
+  const fix = (n: TreeNode, d: number) => {
+    n.depth = d;
+    n.children.forEach((c) => fix(c, d + 1));
+  };
+  roots.forEach((r) => fix(r, 0));
+  return roots;
+}
+
+function flatten(
+  roots: TreeNode[],
+  collapsed: Set<string>,
+): TreeNode[] {
+  const out: TreeNode[] = [];
+  const walk = (n: TreeNode) => {
+    out.push(n);
+    if (!collapsed.has(n.id)) n.children.forEach(walk);
+  };
+  roots.forEach(walk);
+  return out;
+}
+
 export function GanttBoard({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
   const tasksKey = ["gantt-tasks", projectId] as const;
-  const depsKey = ["gantt-deps", projectId] as const;
   const issuesKey = ["gantt-issues", projectId] as const;
   const risksKey = ["gantt-risks", projectId] as const;
+
+  const [zoom, setZoom] = useState<Zoom>("week");
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const leftRef = useRef<HTMLDivElement>(null);
+  const rightRef = useRef<HTMLDivElement>(null);
 
   const { data: tasks = [], isLoading } = useQuery<DbTask[]>({
     queryKey: tasksKey,
     queryFn: async () => {
       const { data, error } = await supabase
         .from("tasks")
-        .select("id, project_id, title, status, progress, start_date, end_date")
+        .select(
+          "id, project_id, title, status, progress, start_date, end_date, actual_end_date, parent_task_id",
+        )
         .eq("project_id", projectId)
-        .order("start_date", { ascending: true, nullsFirst: false });
+        .order("position", { ascending: true });
       if (error) throw error;
       return (data ?? []) as DbTask[];
-    },
-  });
-
-  const taskIds = useMemo(() => tasks.map((t) => t.id), [tasks]);
-
-  const { data: deps = [] } = useQuery<Dep[]>({
-    queryKey: depsKey,
-    enabled: taskIds.length > 0,
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("task_dependencies")
-        .select("task_id, depends_on_task_id")
-        .in("task_id", taskIds);
-      if (error) throw error;
-      return (data ?? []) as Dep[];
     },
   });
 
@@ -124,7 +193,7 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     queryFn: async () => {
       const { data, error } = await (supabase as any)
         .from("project_risks")
-        .select("id, title, category, probability, impact, status, due_date, owner_id, mitigation_plan")
+        .select("id, title, probability, impact, status, due_date, owner_id, mitigation_plan")
         .eq("project_id", projectId)
         .in("status", ["Open", "Mitigating"]);
       if (error) throw error;
@@ -137,11 +206,13 @@ export function GanttBoard({ projectId }: { projectId: string }) {
   const peopleIds = useMemo(
     () =>
       Array.from(
-        new Set([
-          ...issues.map((i) => i.assignee_id),
-          ...risks.map((r) => r.owner_id),
-        ].filter(Boolean)),
-      ) as string[],
+        new Set(
+          [
+            ...issues.map((i) => i.assignee_id),
+            ...risks.map((r) => r.owner_id),
+          ].filter(Boolean) as string[],
+        ),
+      ),
     [issues, risks],
   );
 
@@ -164,133 +235,197 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     return m;
   }, [profiles]);
 
-  const ganttTasks: GanttTask[] = useMemo(() => {
-    const depMap = new Map<string, string[]>();
-    for (const d of deps) {
-      if (!depMap.has(d.task_id)) depMap.set(d.task_id, []);
-      depMap.get(d.task_id)!.push(d.depends_on_task_id);
+  const tree = useMemo(() => buildTree(tasks), [tasks]);
+  const visible = useMemo(() => flatten(tree, collapsed), [tree, collapsed]);
+
+  // Compute date range
+  const { rangeStart, rangeEnd, totalDays } = useMemo(() => {
+    const dates: Date[] = [];
+    for (const t of tasks) {
+      const s = parseDate(t.start_date);
+      const e = parseDate(t.end_date);
+      const a = parseDate(t.actual_end_date);
+      if (s) dates.push(s);
+      if (e) dates.push(e);
+      if (a) dates.push(a);
     }
-    const taskRows = tasks
-      .filter((t) => t.start_date && t.end_date)
-      .map<GanttTask>((t) => {
-        const start = new Date(`${t.start_date}T00:00:00`);
-        const end = new Date(`${t.end_date}T00:00:00`);
-        return {
-          id: t.id,
-          name: t.title,
-          start,
-          end:
-            end.getTime() <= start.getTime()
-              ? new Date(start.getTime() + 24 * 60 * 60 * 1000)
-              : end,
-          type: "task",
-          progress: t.progress ?? 0,
-          dependencies: depMap.get(t.id) ?? [],
-          isDisabled: false,
-          styles: {
-            progressColor: "hsl(var(--primary))",
-            progressSelectedColor: "hsl(var(--primary))",
-          },
-        };
-      });
+    for (const i of issues) {
+      const d = parseDate(i.due_date);
+      if (d) dates.push(d);
+    }
+    for (const r of risks) {
+      const d = parseDate(r.due_date);
+      if (d) dates.push(d);
+    }
+    if (dates.length === 0) {
+      const today = new Date();
+      const start = addDays(today, -14);
+      const end = addDays(today, 30);
+      return {
+        rangeStart: start,
+        rangeEnd: end,
+        totalDays: daysBetween(start, end) + 1,
+      };
+    }
+    let min = dates[0];
+    let max = dates[0];
+    for (const d of dates) {
+      if (d < min) min = d;
+      if (d > max) max = d;
+    }
+    const start = addDays(startOfWeek(min), -7);
+    const end = addDays(max, 14);
+    return {
+      rangeStart: start,
+      rangeEnd: end,
+      totalDays: daysBetween(start, end) + 1,
+    };
+  }, [tasks, issues, risks]);
 
-    const issueRows = issues
-      .filter((i) => i.due_date)
-      .map<GanttTask>((i) => {
-        const d = new Date(`${i.due_date}T00:00:00`);
-        const color = SEVERITY_COLOR[i.severity] ?? "#dc2626";
-        return {
-          id: `${ISSUE_PREFIX}${i.id}`,
-          name: `🚩 ${i.title}`,
-          start: d,
-          end: d,
-          type: "milestone",
-          progress: 0,
-          isDisabled: true,
-          styles: {
-            backgroundColor: color,
-            backgroundSelectedColor: color,
-            progressColor: color,
-            progressSelectedColor: color,
-          },
-        };
-      });
+  const dayWidth = ZOOM_DAY_WIDTH[zoom];
+  const canvasWidth = totalDays * dayWidth;
 
-    const riskRows = risks
-      .filter((r) => r.due_date)
-      .map<GanttTask>((r) => {
-        const d = new Date(`${r.due_date}T00:00:00`);
-        const sev = riskSeverity((r.probability ?? 0) * (r.impact ?? 0));
-        return {
-          id: `${RISK_PREFIX}${r.id}`,
-          name: `⚠️ ${r.title}`,
-          start: d,
-          end: d,
-          type: "milestone",
-          progress: 0,
-          isDisabled: true,
-          styles: {
-            backgroundColor: sev.color,
-            backgroundSelectedColor: sev.color,
-            progressColor: sev.color,
-            progressSelectedColor: sev.color,
-          },
-        };
-      });
+  // Sync vertical scroll between left and right panes
+  useEffect(() => {
+    const left = leftRef.current;
+    const right = rightRef.current;
+    if (!left || !right) return;
+    let syncing = false;
+    const onLeft = () => {
+      if (syncing) return;
+      syncing = true;
+      right.scrollTop = left.scrollTop;
+      syncing = false;
+    };
+    const onRight = () => {
+      if (syncing) return;
+      syncing = true;
+      left.scrollTop = right.scrollTop;
+      syncing = false;
+    };
+    left.addEventListener("scroll", onLeft);
+    right.addEventListener("scroll", onRight);
+    return () => {
+      left.removeEventListener("scroll", onLeft);
+      right.removeEventListener("scroll", onRight);
+    };
+  }, []);
 
-    return [...taskRows, ...issueRows, ...riskRows];
-  }, [tasks, deps, issues, risks]);
+  // Build top-axis header cells
+  const headerCells = useMemo(() => {
+    type Cell = { label: string; offsetDays: number; spanDays: number };
+    const primary: Cell[] = [];
+    const secondary: Cell[] = [];
 
-  const persistDates = useMutation({
-    mutationFn: async (v: DateMove) => {
-      const { error } = await supabase
-        .from("tasks")
-        .update({ start_date: v.start_date, end_date: v.end_date })
-        .eq("id", v.taskId);
+    if (zoom === "day") {
+      // primary: months. secondary: days
+      let cursor = new Date(rangeStart);
+      while (cursor <= rangeEnd) {
+        const monthStart = cursor < rangeStart ? rangeStart : cursor;
+        const nextMonth = startOfMonth(addDays(startOfMonth(cursor), 32));
+        const cellEnd = nextMonth > rangeEnd ? rangeEnd : addDays(nextMonth, -1);
+        primary.push({
+          label: `${MONTH_NAMES[cursor.getMonth()]} ${cursor.getFullYear()}`,
+          offsetDays: daysBetween(rangeStart, monthStart),
+          spanDays: daysBetween(monthStart, cellEnd) + 1,
+        });
+        cursor = nextMonth;
+      }
+      for (let i = 0; i < totalDays; i++) {
+        const d = addDays(rangeStart, i);
+        secondary.push({
+          label: String(d.getDate()),
+          offsetDays: i,
+          spanDays: 1,
+        });
+      }
+    } else if (zoom === "week") {
+      // primary: months. secondary: week start dates
+      let cursor = new Date(rangeStart);
+      while (cursor <= rangeEnd) {
+        const monthStart = cursor < rangeStart ? rangeStart : cursor;
+        const nextMonth = startOfMonth(addDays(startOfMonth(cursor), 32));
+        const cellEnd = nextMonth > rangeEnd ? rangeEnd : addDays(nextMonth, -1);
+        primary.push({
+          label: `${MONTH_NAMES[cursor.getMonth()]} ${cursor.getFullYear()}`,
+          offsetDays: daysBetween(rangeStart, monthStart),
+          spanDays: daysBetween(monthStart, cellEnd) + 1,
+        });
+        cursor = nextMonth;
+      }
+      let wk = startOfWeek(rangeStart);
+      while (wk <= rangeEnd) {
+        const off = daysBetween(rangeStart, wk);
+        secondary.push({
+          label: `${MONTH_NAMES[wk.getMonth()]} ${wk.getDate()}`,
+          offsetDays: Math.max(0, off),
+          spanDays: 7,
+        });
+        wk = addDays(wk, 7);
+      }
+    } else {
+      // month: primary years, secondary months
+      const years = new Set<number>();
+      let c = new Date(rangeStart);
+      while (c <= rangeEnd) {
+        years.add(c.getFullYear());
+        c = addDays(c, 30);
+      }
+      for (const y of Array.from(years).sort()) {
+        const ys = new Date(y, 0, 1);
+        const ye = new Date(y, 11, 31);
+        const cs = ys < rangeStart ? rangeStart : ys;
+        const ce = ye > rangeEnd ? rangeEnd : ye;
+        primary.push({
+          label: String(y),
+          offsetDays: daysBetween(rangeStart, cs),
+          spanDays: daysBetween(cs, ce) + 1,
+        });
+      }
+      let m = startOfMonth(rangeStart);
+      while (m <= rangeEnd) {
+        const ms = m < rangeStart ? rangeStart : m;
+        const next = startOfMonth(addDays(startOfMonth(m), 32));
+        const me = next > rangeEnd ? rangeEnd : addDays(next, -1);
+        secondary.push({
+          label: MONTH_NAMES[m.getMonth()],
+          offsetDays: daysBetween(rangeStart, ms),
+          spanDays: daysBetween(ms, me) + 1,
+        });
+        m = next;
+      }
+    }
+    return { primary, secondary };
+  }, [zoom, rangeStart, rangeEnd, totalDays]);
+
+  // todayOffset
+  const todayOffset = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    if (today < rangeStart || today > rangeEnd) return null;
+    return daysBetween(rangeStart, today);
+  }, [rangeStart, rangeEnd]);
+
+  const updateMutation = useMutation({
+    mutationFn: async ({ id, patch }: { id: string; patch: Partial<DbTask> }) => {
+      const { error } = await supabase.from("tasks").update(patch).eq("id", id);
       if (error) throw error;
     },
-    onMutate: async (v) => {
-      await qc.cancelQueries({ queryKey: tasksKey });
-      const previous = qc.getQueryData<DbTask[]>(tasksKey);
-      qc.setQueryData<DbTask[]>(tasksKey, (prev) =>
-        (prev ?? []).map((t) =>
-          t.id === v.taskId
-            ? { ...t, start_date: v.start_date, end_date: v.end_date }
-            : t,
-        ),
-      );
-      return { previous };
-    },
-    onError: (e: any, _v, ctx) => {
-      if (ctx?.previous) qc.setQueryData(tasksKey, ctx.previous);
-      toast.error(e?.message ?? "Could not move task");
-    },
+    onError: (e: any) => toast.error(e?.message ?? "Update failed"),
     onSettled: () => {
+      qc.invalidateQueries({ queryKey: tasksKey });
       qc.invalidateQueries({ queryKey: ["tasks", projectId] });
     },
   });
 
-  function handleDateChange(task: GanttTask) {
-    if (task.id.startsWith(ISSUE_PREFIX) || task.id.startsWith(RISK_PREFIX)) return;
-    persistDates.mutate({
-      taskId: task.id,
-      start_date: toISODate(task.start),
-      end_date: toISODate(task.end),
+  const toggleCollapse = (id: string) => {
+    setCollapsed((prev) => {
+      const n = new Set(prev);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
     });
-  }
-
-  const issueById = useMemo(() => {
-    const m = new Map<string, DbIssue>();
-    for (const i of issues) m.set(i.id, i);
-    return m;
-  }, [issues]);
-
-  const riskById = useMemo(() => {
-    const m = new Map<string, DbRisk>();
-    for (const r of risks) m.set(r.id, r);
-    return m;
-  }, [risks]);
-
+  };
 
   if (isLoading) {
     return (
@@ -300,139 +435,467 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     );
   }
 
-  if (ganttTasks.length === 0) {
-    return (
-      <div className="rounded-xl border bg-surface-muted/40 py-16 text-center text-sm text-muted-foreground">
-        No tasks have both a start and end date yet.
-        <div className="mt-1 text-xs">
-          Add dates to a task to see it on the timeline.
-        </div>
-      </div>
-    );
-  }
-
-  const TooltipContent = ({ task }: { task: GanttTask; fontSize: string; fontFamily: string }) => {
-    if (task.id.startsWith(ISSUE_PREFIX)) {
-      const issue = issueById.get(task.id.slice(ISSUE_PREFIX.length));
-      if (!issue) return null;
-      const assignee = issue.assignee_id ? profileById.get(issue.assignee_id) : null;
-      const assigneeName = assignee?.full_name || assignee?.email || "Unassigned";
-      return (
-        <div className="rounded-md border bg-popover text-popover-foreground px-3 py-2 text-xs shadow-md max-w-xs">
-          <div className="text-[10px] font-bold tracking-wider text-red-600">ISSUE</div>
-          <div className="font-semibold flex items-center gap-1.5">
-            <span>🚩</span>
-            <span>{issue.title}</span>
-          </div>
-          <div className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
-            <span className="text-muted-foreground">Severity</span>
-            <span style={{ color: SEVERITY_COLOR[issue.severity] ?? "#dc2626" }}>
-              {issue.severity}
-            </span>
-            <span className="text-muted-foreground">Status</span>
-            <span>{issue.status}</span>
-            <span className="text-muted-foreground">Due</span>
-            <span>{issue.due_date}</span>
-            <span className="text-muted-foreground">Assignee</span>
-            <span>{assigneeName}</span>
-          </div>
-        </div>
-      );
-    }
-    if (task.id.startsWith(RISK_PREFIX)) {
-      const risk = riskById.get(task.id.slice(RISK_PREFIX.length));
-      if (!risk) return null;
-      const score = (risk.probability ?? 0) * (risk.impact ?? 0);
-      const sev = riskSeverity(score);
-      const owner = risk.owner_id ? profileById.get(risk.owner_id) : null;
-      const ownerName = owner?.full_name || owner?.email || "Unassigned";
-      const plan = risk.mitigation_plan ?? "";
-      const planSummary = plan.length > 140 ? `${plan.slice(0, 140)}…` : plan;
-      return (
-        <div className="rounded-md border bg-popover text-popover-foreground px-3 py-2 text-xs shadow-md max-w-xs">
-          <div className="text-[10px] font-bold tracking-wider" style={{ color: sev.color }}>
-            RISK
-          </div>
-          <div className="font-semibold flex items-center gap-1.5">
-            <span>⚠️</span>
-            <span>{risk.title}</span>
-          </div>
-          <div className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
-            <span className="text-muted-foreground">Score</span>
-            <span>
-              <span
-                className="inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
-                style={{ backgroundColor: sev.color }}
-              >
-                {sev.label} · {score}
-              </span>
-              <span className="ml-1.5 text-muted-foreground">
-                (P{risk.probability} × I{risk.impact})
-              </span>
-            </span>
-            <span className="text-muted-foreground">Status</span>
-            <span>{risk.status}</span>
-            <span className="text-muted-foreground">Due</span>
-            <span>{risk.due_date}</span>
-            <span className="text-muted-foreground">Owner</span>
-            <span>{ownerName}</span>
-            {planSummary && (
-              <>
-                <span className="text-muted-foreground">Mitigation</span>
-                <span className="whitespace-pre-wrap">{planSummary}</span>
-              </>
-            )}
-          </div>
-        </div>
-      );
-    }
-    return (
-      <div className="rounded-md border bg-popover text-popover-foreground px-3 py-2 text-xs shadow-md">
-        <div className="font-semibold">{task.name}</div>
-        <div className="text-[11px] text-muted-foreground mt-0.5">
-          {toISODate(task.start)} → {toISODate(task.end)}
-        </div>
-        <div className="text-[11px] mt-0.5">Progress: {task.progress}%</div>
-      </div>
-    );
-  };
+  const totalContentRows = visible.length + issues.length + risks.length;
+  const contentHeight = totalContentRows * ROW_H;
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center gap-4 text-xs text-muted-foreground">
-        <div className="flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-6 rounded-sm bg-primary/70" />
-          <span>Task</span>
+    <TooltipProvider delayDuration={150}>
+      <div className="space-y-3">
+        {/* Toolbar */}
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-4 text-xs text-muted-foreground">
+            <div className="flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-6 rounded-sm bg-primary/70" />
+              <span>Planned task</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="inline-block h-2.5 w-6 rounded-sm bg-emerald-500/80" />
+              <span>Actual end</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Flag className="size-3.5 text-red-600" />
+              <span>Open issue</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <AlertTriangle className="size-3.5 text-amber-500" />
+              <span>Active risk</span>
+            </div>
+          </div>
+          <ToggleGroup
+            type="single"
+            value={zoom}
+            onValueChange={(v) => v && setZoom(v as Zoom)}
+            size="sm"
+            variant="outline"
+          >
+            <ToggleGroupItem value="day" className="text-xs px-3">Day</ToggleGroupItem>
+            <ToggleGroupItem value="week" className="text-xs px-3">Week</ToggleGroupItem>
+            <ToggleGroupItem value="month" className="text-xs px-3">Month</ToggleGroupItem>
+          </ToggleGroup>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span
-            className="inline-block size-2.5 rotate-45"
-            style={{ backgroundColor: "#dc2626" }}
-          />
-          <span>Open issue 🚩</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <span
-            className="inline-block size-2.5 rotate-45"
-            style={{ backgroundColor: "#f59e0b" }}
-          />
-          <span>Active risk ⚠️</span>
+
+        <div className="rounded-xl border bg-card overflow-hidden">
+          <div className="flex" style={{ height: 600 }}>
+            {/* LEFT PANE */}
+            <div
+              className="border-r bg-surface-muted/30 flex flex-col"
+              style={{ width: LEFT_W, minWidth: LEFT_W }}
+            >
+              {/* Header */}
+              <div
+                className="grid border-b bg-muted/40 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
+                style={{
+                  gridTemplateColumns: "1fr 90px 90px 90px",
+                  height: HEADER_H,
+                }}
+              >
+                <div className="flex items-center px-3">Task Name</div>
+                <div className="flex items-center px-2">Start</div>
+                <div className="flex items-center px-2">End</div>
+                <div className="flex items-center px-2">Actual End</div>
+              </div>
+              {/* Body */}
+              <div ref={leftRef} className="overflow-y-auto flex-1">
+                <div style={{ height: contentHeight }}>
+                  {visible.map((t) => {
+                    const hasChildren = t.children.length > 0;
+                    const isCollapsed = collapsed.has(t.id);
+                    return (
+                      <div
+                        key={t.id}
+                        className="grid items-center border-b text-sm hover:bg-muted/40"
+                        style={{
+                          gridTemplateColumns: "1fr 90px 90px 90px",
+                          height: ROW_H,
+                        }}
+                      >
+                        <div
+                          className="flex items-center gap-1 px-3 truncate"
+                          style={{ paddingLeft: 12 + t.depth * 18 }}
+                        >
+                          {hasChildren ? (
+                            <button
+                              type="button"
+                              onClick={() => toggleCollapse(t.id)}
+                              className="size-4 inline-flex items-center justify-center text-muted-foreground hover:text-foreground"
+                              aria-label={isCollapsed ? "Expand" : "Collapse"}
+                            >
+                              {isCollapsed ? (
+                                <ChevronRight className="size-3.5" />
+                              ) : (
+                                <ChevronDown className="size-3.5" />
+                              )}
+                            </button>
+                          ) : (
+                            <span className="size-4 inline-block" />
+                          )}
+                          <span
+                            className={cn(
+                              "truncate",
+                              hasChildren && "font-semibold",
+                            )}
+                            title={t.title}
+                          >
+                            {t.title}
+                          </span>
+                        </div>
+                        <div className="px-2 text-xs text-muted-foreground tabular-nums">
+                          {t.start_date ?? "—"}
+                        </div>
+                        <div className="px-2 text-xs text-muted-foreground tabular-nums">
+                          {t.end_date ?? "—"}
+                        </div>
+                        <div className="px-2 text-xs tabular-nums">
+                          {t.actual_end_date ? (
+                            <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                              {t.actual_end_date}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {issues.map((i) => (
+                    <div
+                      key={`i-${i.id}`}
+                      className="grid items-center border-b text-sm hover:bg-muted/40"
+                      style={{
+                        gridTemplateColumns: "1fr 90px 90px 90px",
+                        height: ROW_H,
+                      }}
+                    >
+                      <div className="flex items-center gap-2 px-3 truncate">
+                        <Flag className="size-3.5 text-red-600 shrink-0" />
+                        <span className="text-[10px] font-bold text-red-600 tracking-wider">
+                          ISSUE
+                        </span>
+                        <span className="truncate" title={i.title}>
+                          {i.title}
+                        </span>
+                      </div>
+                      <div className="px-2 text-xs text-muted-foreground tabular-nums">—</div>
+                      <div className="px-2 text-xs text-muted-foreground tabular-nums">
+                        {i.due_date ?? "—"}
+                      </div>
+                      <div className="px-2 text-xs text-muted-foreground">—</div>
+                    </div>
+                  ))}
+                  {risks.map((r) => (
+                    <div
+                      key={`r-${r.id}`}
+                      className="grid items-center border-b text-sm hover:bg-muted/40"
+                      style={{
+                        gridTemplateColumns: "1fr 90px 90px 90px",
+                        height: ROW_H,
+                      }}
+                    >
+                      <div className="flex items-center gap-2 px-3 truncate">
+                        <AlertTriangle className="size-3.5 text-amber-500 shrink-0" />
+                        <span className="text-[10px] font-bold text-amber-600 tracking-wider">
+                          RISK
+                        </span>
+                        <span className="truncate" title={r.title}>
+                          {r.title}
+                        </span>
+                      </div>
+                      <div className="px-2 text-xs text-muted-foreground tabular-nums">—</div>
+                      <div className="px-2 text-xs text-muted-foreground tabular-nums">
+                        {r.due_date ?? "—"}
+                      </div>
+                      <div className="px-2 text-xs text-muted-foreground">—</div>
+                    </div>
+                  ))}
+                  {totalContentRows === 0 && (
+                    <div className="px-3 py-10 text-center text-sm text-muted-foreground">
+                      No tasks yet.
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* RIGHT PANE */}
+            <div ref={rightRef} className="flex-1 overflow-auto relative">
+              <div style={{ width: canvasWidth, minWidth: "100%" }}>
+                {/* Header */}
+                <div
+                  className="sticky top-0 z-20 bg-muted/40 border-b"
+                  style={{ height: HEADER_H }}
+                >
+                  {/* primary row */}
+                  <div className="relative border-b" style={{ height: HEADER_H / 2 }}>
+                    {headerCells.primary.map((c, idx) => (
+                      <div
+                        key={`p-${idx}`}
+                        className="absolute top-0 bottom-0 border-r flex items-center justify-center text-[11px] font-semibold text-foreground/80"
+                        style={{
+                          left: c.offsetDays * dayWidth,
+                          width: c.spanDays * dayWidth,
+                        }}
+                      >
+                        {c.label}
+                      </div>
+                    ))}
+                  </div>
+                  {/* secondary row */}
+                  <div className="relative" style={{ height: HEADER_H / 2 }}>
+                    {headerCells.secondary.map((c, idx) => (
+                      <div
+                        key={`s-${idx}`}
+                        className="absolute top-0 bottom-0 border-r flex items-center justify-center text-[10px] text-muted-foreground"
+                        style={{
+                          left: c.offsetDays * dayWidth,
+                          width: c.spanDays * dayWidth,
+                        }}
+                      >
+                        {c.label}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Body canvas */}
+                <div
+                  className="relative"
+                  style={{ height: contentHeight, width: canvasWidth }}
+                >
+                  {/* vertical grid lines (secondary cells) */}
+                  {headerCells.secondary.map((c, idx) => (
+                    <div
+                      key={`grid-${idx}`}
+                      className="absolute top-0 bottom-0 border-r border-border/40"
+                      style={{ left: (c.offsetDays + c.spanDays) * dayWidth - 1 }}
+                    />
+                  ))}
+                  {/* horizontal row lines */}
+                  {Array.from({ length: totalContentRows }).map((_, idx) => (
+                    <div
+                      key={`row-${idx}`}
+                      className="absolute left-0 right-0 border-b border-border/40"
+                      style={{ top: (idx + 1) * ROW_H - 1, height: 0 }}
+                    />
+                  ))}
+                  {/* today line */}
+                  {todayOffset !== null && (
+                    <div
+                      className="absolute top-0 bottom-0 w-px bg-red-500/70 z-10"
+                      style={{ left: todayOffset * dayWidth }}
+                    >
+                      <div className="absolute -top-1 -left-1 size-2 rounded-full bg-red-500" />
+                    </div>
+                  )}
+
+                  {/* Task bars */}
+                  {visible.map((t, rowIdx) => {
+                    const s = parseDate(t.start_date);
+                    const e = parseDate(t.end_date);
+                    const a = parseDate(t.actual_end_date);
+                    const hasChildren = t.children.length > 0;
+                    if (!s || !e) return null;
+                    const startOff = Math.max(0, daysBetween(rangeStart, s));
+                    const endOff = Math.max(startOff + 1, daysBetween(rangeStart, e) + 1);
+                    const left = startOff * dayWidth;
+                    const width = Math.max(4, (endOff - startOff) * dayWidth);
+                    const top = rowIdx * ROW_H + 6;
+                    const barH = ROW_H - 14;
+                    const progress = Math.max(0, Math.min(100, t.progress ?? 0));
+                    return (
+                      <div key={`bar-${t.id}`}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <div
+                              className={cn(
+                                "absolute rounded-md shadow-sm cursor-pointer",
+                                hasChildren
+                                  ? "bg-foreground/80 border border-foreground"
+                                  : "bg-primary/30 border border-primary/60",
+                              )}
+                              style={{ left, width, top, height: barH }}
+                            >
+                              {!hasChildren && (
+                                <div
+                                  className="h-full rounded-md bg-primary"
+                                  style={{ width: `${progress}%` }}
+                                />
+                              )}
+                              {hasChildren && (
+                                <>
+                                  <div className="absolute left-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground" />
+                                  <div className="absolute right-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground" />
+                                </>
+                              )}
+                            </div>
+                          </TooltipTrigger>
+                          <TooltipContent side="top" className="bg-popover text-popover-foreground border">
+                            <div className="text-xs">
+                              <div className="font-semibold">{t.title}</div>
+                              <div className="text-[11px] text-muted-foreground mt-0.5">
+                                {t.start_date} → {t.end_date}
+                              </div>
+                              <div className="text-[11px] mt-0.5">
+                                Progress: {progress}% · Status: {t.status}
+                              </div>
+                            </div>
+                          </TooltipContent>
+                        </Tooltip>
+                        {a && (
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <div
+                                className="absolute z-10"
+                                style={{
+                                  left: daysBetween(rangeStart, a) * dayWidth - 6,
+                                  top: rowIdx * ROW_H + ROW_H / 2 - 6,
+                                  width: 12,
+                                  height: 12,
+                                }}
+                              >
+                                <div className="size-3 rotate-45 bg-emerald-500 border border-emerald-700" />
+                              </div>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" className="bg-popover text-popover-foreground border">
+                              <div className="text-xs">
+                                <div className="font-semibold text-emerald-600">Actual end</div>
+                                <div className="text-[11px]">{t.actual_end_date}</div>
+                              </div>
+                            </TooltipContent>
+                          </Tooltip>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {/* Issue markers */}
+                  {issues.map((i, idx) => {
+                    const d = parseDate(i.due_date);
+                    if (!d) return null;
+                    const rowIdx = visible.length + idx;
+                    const left = daysBetween(rangeStart, d) * dayWidth;
+                    const top = rowIdx * ROW_H + ROW_H / 2;
+                    const color = SEVERITY_COLOR[i.severity] ?? "#dc2626";
+                    const assignee = i.assignee_id
+                      ? profileById.get(i.assignee_id)
+                      : null;
+                    const assigneeName =
+                      assignee?.full_name || assignee?.email || "Unassigned";
+                    return (
+                      <Tooltip key={`issue-${i.id}`}>
+                        <TooltipTrigger asChild>
+                          <div
+                            className="absolute z-10 flex items-center justify-center"
+                            style={{
+                              left: left - 10,
+                              top: top - 10,
+                              width: 20,
+                              height: 20,
+                            }}
+                          >
+                            <Flag
+                              className="size-5 drop-shadow"
+                              style={{ color, fill: color }}
+                            />
+                          </div>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="bg-popover text-popover-foreground border max-w-xs">
+                          <div className="text-xs">
+                            <div className="text-[10px] font-bold text-red-600 tracking-wider">
+                              ISSUE
+                            </div>
+                            <div className="font-semibold">{i.title}</div>
+                            <div className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+                              <span className="text-muted-foreground">Severity</span>
+                              <span style={{ color }}>{i.severity}</span>
+                              <span className="text-muted-foreground">Due</span>
+                              <span>{i.due_date}</span>
+                              <span className="text-muted-foreground">Assignee</span>
+                              <span>{assigneeName}</span>
+                            </div>
+                          </div>
+                        </TooltipContent>
+                      </Tooltip>
+                    );
+                  })}
+
+                  {/* Risk markers */}
+                  {risks.map((r, idx) => {
+                    const d = parseDate(r.due_date);
+                    if (!d) return null;
+                    const rowIdx = visible.length + issues.length + idx;
+                    const left = daysBetween(rangeStart, d) * dayWidth;
+                    const top = rowIdx * ROW_H + ROW_H / 2;
+                    const score = (r.probability ?? 0) * (r.impact ?? 0);
+                    const sev = riskSeverity(score);
+                    const owner = r.owner_id ? profileById.get(r.owner_id) : null;
+                    const ownerName =
+                      owner?.full_name || owner?.email || "Unassigned";
+                    const plan = r.mitigation_plan ?? "";
+                    const planSummary =
+                      plan.length > 140 ? `${plan.slice(0, 140)}…` : plan;
+                    return (
+                      <Tooltip key={`risk-${r.id}`}>
+                        <TooltipTrigger asChild>
+                          <div
+                            className="absolute z-10 flex items-center justify-center"
+                            style={{
+                              left: left - 10,
+                              top: top - 10,
+                              width: 20,
+                              height: 20,
+                            }}
+                          >
+                            <AlertTriangle
+                              className="size-5 drop-shadow"
+                              style={{ color: sev.color, fill: sev.color }}
+                            />
+                          </div>
+                        </TooltipTrigger>
+                        <TooltipContent side="top" className="bg-popover text-popover-foreground border max-w-xs">
+                          <div className="text-xs">
+                            <div
+                              className="text-[10px] font-bold tracking-wider"
+                              style={{ color: sev.color }}
+                            >
+                              RISK
+                            </div>
+                            <div className="font-semibold">{r.title}</div>
+                            <div className="mt-1 grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-[11px]">
+                              <span className="text-muted-foreground">Score</span>
+                              <span>
+                                <span
+                                  className="inline-block rounded px-1.5 py-0.5 text-[10px] font-semibold text-white"
+                                  style={{ backgroundColor: sev.color }}
+                                >
+                                  {sev.label} · {score}
+                                </span>
+                              </span>
+                              <span className="text-muted-foreground">Due</span>
+                              <span>{r.due_date}</span>
+                              <span className="text-muted-foreground">Owner</span>
+                              <span>{ownerName}</span>
+                              {planSummary && (
+                                <>
+                                  <span className="text-muted-foreground">Mitigation</span>
+                                  <span className="whitespace-pre-wrap">{planSummary}</span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </TooltipContent>
+                      </Tooltip>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
-      <div className="rounded-xl border bg-card overflow-x-auto">
-        <Gantt
-          tasks={ganttTasks}
-          viewMode={ViewMode.Week}
-          onDateChange={handleDateChange}
-          listCellWidth=""
-          columnWidth={60}
-          barCornerRadius={4}
-          rowHeight={40}
-          fontFamily="inherit"
-          fontSize="12"
-          TooltipContent={TooltipContent}
-        />
-      </div>
-    </div>
+    </TooltipProvider>
   );
 }
+
+// Silence unused warning for the optimistic update helper retained for future drag support
+void updateMutationPlaceholder;
+function updateMutationPlaceholder() {}
