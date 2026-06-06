@@ -1,11 +1,13 @@
 import { useMemo, useState, useRef, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { ChevronRight, ChevronDown, Flag, AlertTriangle, GripVertical } from "lucide-react";
+import { ChevronRight, ChevronDown, Flag, AlertTriangle, GripVertical, Plus } from "lucide-react";
 import { toast } from "sonner";
 
 
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
+import { useAuth } from "@/hooks/use-auth";
+import { TaskFormDialog } from "@/components/tasks/TaskFormDialog";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import {
   Tooltip,
@@ -154,9 +156,11 @@ export function GanttBoard({ projectId }: { projectId: string }) {
   const tasksKey = ["gantt-tasks", projectId] as const;
   const issuesKey = ["gantt-issues", projectId] as const;
   const risksKey = ["gantt-risks", projectId] as const;
+  const { user } = useAuth();
 
   const [zoom, setZoom] = useState<Zoom>("week");
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [addingChildFor, setAddingChildFor] = useState<TreeNode | null>(null);
   const leftRef = useRef<HTMLDivElement>(null);
   const rightRef = useRef<HTMLDivElement>(null);
 
@@ -461,34 +465,48 @@ export function GanttBoard({ projectId }: { projectId: string }) {
     return m;
   }, [tree]);
 
-  // ---- Horizontal drag (date shift) ------------------------------------
-  const [hDrag, setHDrag] = useState<{ id: string; deltaDays: number } | null>(
-    null,
-  );
+  // ---- Horizontal drag: move bar, or resize left/right edge --------------
+  type HMode = "move" | "resize-l" | "resize-r";
+  const [hDrag, setHDrag] = useState<{
+    id: string;
+    mode: HMode;
+    deltaDays: number;
+  } | null>(null);
   const hDragRef = useRef<{
     id: string;
+    mode: HMode;
     startX: number;
     ids: string[];
   } | null>(null);
 
-  const onBarPointerDown = (e: React.PointerEvent, task: TreeNode) => {
+  const startHDrag = (
+    e: React.PointerEvent,
+    task: TreeNode,
+    mode: HMode,
+  ) => {
     if (!task.start_date || !task.end_date) return;
     e.preventDefault();
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    hDragRef.current = {
-      id: task.id,
-      startX: e.clientX,
-      ids: descendantsMap.get(task.id) ?? [task.id],
-    };
-    setHDrag({ id: task.id, deltaDays: 0 });
+    // Only "move" cascades to descendants; resizing only affects this bar.
+    const ids =
+      mode === "move" ? (descendantsMap.get(task.id) ?? [task.id]) : [task.id];
+    hDragRef.current = { id: task.id, mode, startX: e.clientX, ids };
+    setHDrag({ id: task.id, mode, deltaDays: 0 });
   };
+
+  const onBarPointerDown = (e: React.PointerEvent, task: TreeNode) =>
+    startHDrag(e, task, "move");
+  const onResizeLeftDown = (e: React.PointerEvent, task: TreeNode) =>
+    startHDrag(e, task, "resize-l");
+  const onResizeRightDown = (e: React.PointerEvent, task: TreeNode) =>
+    startHDrag(e, task, "resize-r");
 
   const onBarPointerMove = (e: React.PointerEvent) => {
     const s = hDragRef.current;
     if (!s) return;
     const deltaDays = Math.round((e.clientX - s.startX) / dayWidth);
-    setHDrag({ id: s.id, deltaDays });
+    setHDrag({ id: s.id, mode: s.mode, deltaDays });
   };
 
   const onBarPointerUp = (e: React.PointerEvent) => {
@@ -508,10 +526,22 @@ export function GanttBoard({ projectId }: { projectId: string }) {
       const ns = parseDate(t.start_date);
       const ne = parseDate(t.end_date);
       if (!ns || !ne) continue;
+      let newStart = ns;
+      let newEnd = ne;
+      if (s.mode === "move") {
+        newStart = addDays(ns, deltaDays);
+        newEnd = addDays(ne, deltaDays);
+      } else if (s.mode === "resize-l") {
+        newStart = addDays(ns, deltaDays);
+        if (newStart > newEnd) newStart = newEnd;
+      } else {
+        newEnd = addDays(ne, deltaDays);
+        if (newEnd < newStart) newEnd = newStart;
+      }
       updates.push({
         id,
-        start_date: toISODate(addDays(ns, deltaDays)),
-        end_date: toISODate(addDays(ne, deltaDays)),
+        start_date: toISODate(newStart),
+        end_date: toISODate(newEnd),
       });
     }
     if (updates.length) updateDatesMutation.mutate(updates);
@@ -519,7 +549,9 @@ export function GanttBoard({ projectId }: { projectId: string }) {
 
   const draggingIds = useMemo(() => {
     if (!hDrag) return null;
-    return new Set(descendantsMap.get(hDrag.id) ?? [hDrag.id]);
+    if (hDrag.mode === "move")
+      return new Set(descendantsMap.get(hDrag.id) ?? [hDrag.id]);
+    return new Set([hDrag.id]);
   }, [hDrag, descendantsMap]);
 
   // ---- Vertical drag (top-level row reorder) ---------------------------
@@ -674,7 +706,7 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                       <div
                         key={t.id}
                         className={cn(
-                          "grid items-center border-b text-sm hover:bg-muted/40",
+                          "group grid items-center border-b text-sm hover:bg-muted/40",
                           vDrag?.id === t.id && "opacity-40",
                         )}
                         style={{
@@ -718,13 +750,24 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                           )}
                           <span
                             className={cn(
-                              "truncate",
+                              "truncate flex-1 min-w-0",
                               hasChildren && "font-semibold",
                             )}
                             title={t.title}
                           >
                             {t.title}
                           </span>
+                          {isTopLevel && (
+                            <button
+                              type="button"
+                              onClick={() => setAddingChildFor(t)}
+                              className="size-5 inline-flex items-center justify-center text-muted-foreground hover:text-primary rounded opacity-0 group-hover:opacity-100 transition-opacity shrink-0"
+                              aria-label="Add sub-task"
+                              title="Add sub-task"
+                            >
+                              <Plus className="size-3.5" />
+                            </button>
+                          )}
                         </div>
                         <div className="px-2 text-xs text-muted-foreground tabular-nums">
                           {t.start_date ?? "—"}
@@ -897,12 +940,25 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                     if (!s || !e) return null;
                     const startOff = Math.max(0, daysBetween(rangeStart, s));
                     const endOff = Math.max(startOff + 1, daysBetween(rangeStart, e) + 1);
-                    const dragOffset =
-                      draggingIds?.has(t.id) && hDrag
-                        ? hDrag.deltaDays * dayWidth
-                        : 0;
-                    const left = startOff * dayWidth + dragOffset;
-                    const width = Math.max(4, (endOff - startOff) * dayWidth);
+                    const isThisDragging = !!hDrag && draggingIds?.has(t.id);
+                    const delta = hDrag?.deltaDays ?? 0;
+                    let leftOffPx = 0;
+                    let widthDeltaPx = 0;
+                    if (isThisDragging && hDrag) {
+                      if (hDrag.mode === "move") {
+                        leftOffPx = delta * dayWidth;
+                      } else if (hDrag.mode === "resize-l") {
+                        leftOffPx = delta * dayWidth;
+                        widthDeltaPx = -delta * dayWidth;
+                      } else if (hDrag.mode === "resize-r") {
+                        widthDeltaPx = delta * dayWidth;
+                      }
+                    }
+                    const left = startOff * dayWidth + leftOffPx;
+                    const width = Math.max(
+                      4,
+                      (endOff - startOff) * dayWidth + widthDeltaPx,
+                    );
                     const top = rowIdx * ROW_H + 6;
                     const barH = ROW_H - 14;
                     const progress = Math.max(0, Math.min(100, t.progress ?? 0));
@@ -912,11 +968,8 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <div
-                              onPointerDown={(ev) => onBarPointerDown(ev, t)}
-                              onPointerMove={onBarPointerMove}
-                              onPointerUp={onBarPointerUp}
                               className={cn(
-                                "absolute rounded-md shadow-sm cursor-grab active:cursor-grabbing select-none touch-none",
+                                "absolute rounded-md shadow-sm select-none touch-none group",
                                 hasChildren
                                   ? "bg-foreground/80 border border-foreground"
                                   : "bg-primary/30 border border-primary/60",
@@ -924,6 +977,13 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                               )}
                               style={{ left, width, top, height: barH }}
                             >
+                              {/* Move handle (center) */}
+                              <div
+                                onPointerDown={(ev) => onBarPointerDown(ev, t)}
+                                onPointerMove={onBarPointerMove}
+                                onPointerUp={onBarPointerUp}
+                                className="absolute inset-x-1.5 inset-y-0 cursor-grab active:cursor-grabbing"
+                              />
                               {!hasChildren && (
                                 <div
                                   className="h-full rounded-md bg-primary pointer-events-none"
@@ -936,8 +996,29 @@ export function GanttBoard({ projectId }: { projectId: string }) {
                                   <div className="absolute right-0 bottom-0 size-0 border-l-[6px] border-l-transparent border-r-[6px] border-r-transparent border-t-[6px] border-t-foreground pointer-events-none" />
                                 </>
                               )}
+                              {/* Left resize handle */}
+                              <div
+                                onPointerDown={(ev) => onResizeLeftDown(ev, t)}
+                                onPointerMove={onBarPointerMove}
+                                onPointerUp={onBarPointerUp}
+                                className="absolute left-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-foreground/40 opacity-0 group-hover:opacity-100 rounded-l-md z-10"
+                                title="Drag to change start date"
+                              />
+                              {/* Right resize handle */}
+                              <div
+                                onPointerDown={(ev) => onResizeRightDown(ev, t)}
+                                onPointerMove={onBarPointerMove}
+                                onPointerUp={onBarPointerUp}
+                                className="absolute right-0 top-0 bottom-0 w-1.5 cursor-ew-resize bg-foreground/40 opacity-0 group-hover:opacity-100 rounded-r-md z-10"
+                                title="Drag to change end date"
+                              />
                               {isDragging && hDrag && hDrag.deltaDays !== 0 && (
-                                <div className="absolute -top-5 left-0 text-[10px] font-semibold text-primary bg-background border rounded px-1 pointer-events-none whitespace-nowrap">
+                                <div className="absolute -top-5 left-0 text-[10px] font-semibold text-primary bg-background border rounded px-1 pointer-events-none whitespace-nowrap z-20">
+                                  {hDrag.mode === "resize-l"
+                                    ? "start "
+                                    : hDrag.mode === "resize-r"
+                                      ? "end "
+                                      : ""}
                                   {hDrag.deltaDays > 0 ? "+" : ""}
                                   {hDrag.deltaDays}d
                                 </div>
@@ -1108,6 +1189,22 @@ export function GanttBoard({ projectId }: { projectId: string }) {
           </div>
         </div>
       </div>
+
+      {/* Quick add sub-task from Timeline WBS */}
+      {addingChildFor && user && (
+        <TaskFormDialog
+          open={!!addingChildFor}
+          onOpenChange={(o) => !o && setAddingChildFor(null)}
+          mode="create"
+          projectId={projectId}
+          userId={user.id}
+          parentTaskId={addingChildFor.id}
+          defaults={{
+            start_date: addingChildFor.start_date ?? "",
+            end_date: addingChildFor.end_date ?? "",
+          }}
+        />
+      )}
     </TooltipProvider>
   );
 }

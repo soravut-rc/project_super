@@ -2,7 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ArrowLeft, CalendarIcon, Plus, Settings, Trash2 } from "lucide-react";
+import { ArrowLeft, CalendarIcon, Pencil, Plus, Settings, Trash2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -25,7 +25,7 @@ import { CostSheet } from "@/components/costs/CostSheet";
 import { RiskRegister } from "@/components/risks/RiskRegister";
 import { IssueBoard } from "@/components/issues/IssueBoard";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { SubtaskChecklist } from "@/components/subtasks/SubtaskChecklist";
+
 import { TaskFormDialog } from "@/components/tasks/TaskFormDialog";
 import {
   Dialog,
@@ -508,6 +508,27 @@ function TaskDetailDialog({
   const ganttKey = ["gantt-tasks", projectId] as const;
   const [editing, setEditing] = useState(false);
   const [addingChild, setAddingChild] = useState(false);
+  const [editingChild, setEditingChild] = useState<{
+    id: string;
+    title: string;
+    start_date: string | null;
+    end_date: string | null;
+    actual_end_date: string | null;
+  } | null>(null);
+
+  const deleteChild = useMutation({
+    mutationFn: async (childId: string) => {
+      const { error } = await supabase.from("tasks").delete().eq("id", childId);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Sub-task deleted");
+      qc.invalidateQueries({ queryKey: ["child-tasks", task?.id ?? "none"] });
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ganttKey });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Could not delete sub-task"),
+  });
 
   const { data: childTasks = [] } = useQuery<
     Array<{
@@ -748,9 +769,9 @@ function TaskDetailDialog({
                     {childTasks.map((c) => (
                       <li
                         key={c.id}
-                        className="flex items-center justify-between rounded-md border px-2 py-1.5 text-xs"
+                        className="flex items-center justify-between gap-2 rounded-md border px-2 py-1.5 text-xs"
                       >
-                        <span className="truncate font-medium">{c.title}</span>
+                        <span className="truncate font-medium flex-1 min-w-0">{c.title}</span>
                         <span className="text-muted-foreground tabular-nums shrink-0">
                           {c.start_date ?? "—"} → {c.end_date ?? "—"}
                           {c.actual_end_date && (
@@ -759,15 +780,39 @@ function TaskDetailDialog({
                             </span>
                           )}
                         </span>
+                        <div className="flex items-center gap-0.5 shrink-0">
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="size-7 p-0"
+                            onClick={() => setEditingChild(c)}
+                            aria-label="Edit sub-task"
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="size-7 p-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => {
+                              if (confirm(`Delete sub-task "${c.title}"?`)) {
+                                deleteChild.mutate(c.id);
+                              }
+                            }}
+                            aria-label="Delete sub-task"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
                       </li>
                     ))}
                   </ul>
                 )}
               </div>
 
-              <div className="pt-2">
-                <SubtaskChecklist taskId={task.id} />
-              </div>
+
               <div className="pt-4 mt-2 border-t flex justify-end">
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
@@ -836,6 +881,25 @@ function TaskDetailDialog({
           defaults={{
             start_date: task.start_date ?? "",
             end_date: task.end_date ?? "",
+          }}
+        />
+      )}
+
+      {/* Edit sub-task — unified form */}
+      {editingChild && (
+        <TaskFormDialog
+          open={!!editingChild}
+          onOpenChange={(o) => !o && setEditingChild(null)}
+          mode="edit"
+          projectId={projectId}
+          userId={userId}
+          parentTaskId={task?.id ?? null}
+          defaults={{
+            id: editingChild.id,
+            title: editingChild.title,
+            start_date: editingChild.start_date ?? "",
+            end_date: editingChild.end_date ?? "",
+            actual_end_date: editingChild.actual_end_date ?? "",
           }}
         />
       )}
