@@ -785,6 +785,39 @@ function TaskDetailDialog({
                   </Button>
                 </div>
               </DialogHeader>
+              <div className="pt-2">
+                <div className="text-xs text-muted-foreground mb-1.5">Status</div>
+                <Select
+                  value={task.status as string}
+                  onValueChange={(v) => {
+                    const next = v as TaskStatus;
+                    const today = new Date().toISOString().slice(0, 10);
+                    if (next === "completed") {
+                      updateStatus.mutate({
+                        taskId: task.id,
+                        status: next,
+                        progress: 100,
+                        actual_end_date: (task as any).actual_end_date ?? today,
+                      });
+                    } else {
+                      updateStatus.mutate({ taskId: task.id, status: next });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue>
+                      <TaskStatusBadge status={task.status as TaskStatus} />
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ALL_TASK_STATUSES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        <TaskStatusBadge status={s} />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="grid grid-cols-3 gap-3 pt-2">
                 <TaskDatePicker
                   label="Start date"
