@@ -684,42 +684,6 @@ export function CostSheet({ projectId }: { projectId: string }) {
   );
 }
 
-function LaborTotalCard({ projectId }: { projectId: string }) {
-  const { data: total = 0 } = useQuery<number>({
-    queryKey: ["project-labor-total", projectId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("task_resources")
-        .select("total_cost, tasks!inner(project_id)")
-        .eq("tasks.project_id", projectId);
-      if (error) throw error;
-      return (data ?? []).reduce(
-        (s: number, r: any) => s + (Number(r.total_cost) || 0),
-        0,
-      );
-    },
-  });
-
-  return (
-    <div className="rounded-xl border bg-card shadow-[var(--shadow-card)] p-4 flex items-center justify-between gap-4">
-      <div>
-        <div className="text-xs text-muted-foreground uppercase tracking-wide">
-          Total Labor Cost
-        </div>
-        <div className="font-serif text-2xl tabular-nums mt-0.5">
-          {currency(total)}
-        </div>
-        <div className="text-[11px] text-muted-foreground mt-1">
-          Auto-computed from resource allocations across all tasks. Add a
-          "Labor" category below to track this against budget.
-        </div>
-      </div>
-      <Badge variant="secondary" className="shrink-0">
-        From Resources
-      </Badge>
-    </div>
-  );
-}
 
 // ---------------- Add Parent Dialog ----------------
 const parentSchema = z.object({
