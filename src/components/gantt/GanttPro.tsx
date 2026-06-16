@@ -386,15 +386,7 @@ export function GanttPro({
                 }}
                 onClick={(t) => onTaskClick?.(t.id)}
                 onDoubleClick={(t) => onTaskClick?.(t.id)}
-                onSelect={(t, selected) => {
-                  if (selected) {
-                    const row = taskById.get(t.id);
-                    if (row) {
-                      // Single-click selection also opens the editor for parity with Kanban.
-                      onTaskClick?.(t.id);
-                    }
-                  }
-                }}
+
               />
             )}
           </div>
