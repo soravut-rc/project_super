@@ -1,80 +1,53 @@
 ## Goal
-Make the Cost Sheet's CBS table the single source of truth for project actuals — including labor rolled up from `task_resources` — and standardize the whole app on THB (฿).
+Add a one-click "Sync Budget from CRM" action to the Cost Sheet that initializes the project's Estimate budget from a (mocked) CRM Presale payload, structured so the mock can later be swapped for the real CRM API without UI changes.
 
-## 1. Cost Sheet: inject labor into the CBS (`src/components/costs/CostSheet.tsx`)
+## 1. UI — `src/components/costs/CostSheet.tsx`
 
-- **Remove** the floating `<LaborTotalCard />` rendered at the top of the page.
-- **Add** a new query `["project-labor-total", projectId]` that sums `total_cost` from `task_resources` joined to `tasks!inner(project_id)`. (The component is already importing this concept from the deleted card.)
-- **Synthesize** a virtual, locked parent row called **"Auto-Calculated Labor (From Tasks)"** that is prepended to the `parents` array used for rendering:
-  - `id: "__virtual_labor__"`, `category: "Labor"`, no `parent_id`.
-  - `actual_cost` = sum from the labor query (read-only, recomputed live).
-  - `estimate_cost` = persisted budget — stored in a tiny new table `project_labor_budget(project_id PK, estimate_cost numeric, updated_at)` with RLS mirroring `project_costs` policies. Migration is part of this plan.
-  - `is_unplanned: false`, `remarks: "Auto-rolled up from Resource allocations on tasks."`
-- **Render rules for the virtual row**:
-  - No expand chevron, no Add-sub-item button, no Delete button.
-  - The Estimate cell becomes an inline editable number input (debounced upsert into `project_labor_budget`) — Edit pencil opens the same dialog reused for parents, but with category locked to Labor and description locked.
-  - Actual cell shows the live sum (read-only), with a tiny "from Tasks" hint.
-  - Variance = `estimate - actual` using the same red/muted styling.
-- **Aggregation**: When computing the grand total at the bottom (added in this task), the virtual row participates exactly like any other parent so `Σ Actual` includes the $4,250 labor.
+- Add a new button in the Cost Sheet header next to the existing "Add Parent" action:
+  - Label: **"Sync Budget from CRM"**
+  - Icon: `CloudDownload` from lucide-react
+  - Variant: `outline`
+- Clicking opens an `AlertDialog` with:
+  - Title: *"Sync Budget from CRM"*
+  - Body: *"This will initialize the project budget based on the CRM Presale data. Proceed?"*
+  - Cancel + Confirm buttons. Confirm is disabled while the mutation is pending.
+- On confirm, call a new TanStack server function `syncBudgetFromCrm({ projectId })` (see §2). On success: invalidate the `["project-costs", projectId]` query and toast *"Budget initialized from CRM"*. On error: toast the message.
+- Button is shown for every project regardless of whether costs already exist — the server fn handles the "already initialized" case (see §2).
 
-## 2. Grand Total footer
+## 2. Server function — `src/lib/crm-sync.functions.ts` (new)
 
-Add a `<TableFooter>` to the CBS table summing across **all parents incl. the virtual labor row**:
+`createServerFn({ method: "POST" })` with:
+- `.middleware([requireSupabaseAuth])`
+- `.inputValidator(z.object({ projectId: z.string().uuid() }))`
+- `.handler(...)`:
+  1. Load the mock payload from `src/lib/crm-sync.mock.ts` (new — see §3). When the real CRM is ready this single import is the only swap point; the rest of the handler stays unchanged.
+  2. Using the authenticated `context.supabase` (RLS as caller — only admin / pm_owner pass), guard against duplicate init: count existing rows in `project_costs` for `projectId`; if `> 0`, throw `"Budget already initialized — clear existing cost rows first."`
+  3. For each parent in the payload: insert a parent row (`parent_id: null`, `estimate_cost`, `actual_cost: 0`, `is_unplanned: false`, `remarks: "Imported from CRM Presale"`), grab the new id, then bulk-insert its children with that `parent_id`.
+  4. Return `{ inserted: <total rows> }`.
 
-```
-Grand Total      | Σ Estimate | Σ Actual | Σ Variance
-```
+Architecture: the UI only knows about `syncBudgetFromCrm({ projectId })`. The payload shape, source (mock vs real CRM HTTP call), and insert strategy are all encapsulated server-side.
 
-Styling: bold, top border, red Variance when negative.
+## 3. Mock payload — `src/lib/crm-sync.mock.ts` (new)
 
-## 3. Currency standardization → THB (฿)
+Typed JSON exactly matching the requested structure. Categories map to the existing `cost_category` enum (`Labor | Material | Outsource | Travel | Miscellaneous`):
 
-Create `src/lib/format.ts`:
+- **Investment Cost (Hardware/Software)** → `Material`
+  - "Leyard LUS025 - SMD LED Module" — 169000
+  - "Novastar - TU15 Pro" — 21000
+  - "Structure & System installation" — 10000
+- **Operation Cost** → `Outsource` (closest to "Service/Other")
+  - "ค่าติดตั้งและค่าใช้จ่ายบริหารงาน" — 37832
+  - "ค่าขนส่งและเก็บรักษา" — 5000
+  - "Overhead Cost" — 14018.40
 
-```ts
-export const formatCurrency = (n: number) =>
-  (Number(n) || 0).toLocaleString("th-TH", { style: "currency", currency: "THB", maximumFractionDigits: 0 });
-```
+Exported as `export const CRM_PRESALE_MOCK: CrmPresalePayload = [...]` with a `CrmPresalePayload` type, so a future real-API fetch just needs to return the same shape.
 
-Replace every local `currency()` helper / inline `style: "currency", currency: "USD"` / hardcoded `$` in financial UIs with `formatCurrency` across:
-
-- `src/components/costs/CostSheet.tsx`
-- `src/components/resources/ResourcePool.tsx`
-- `src/components/resources/TaskResourceSection.tsx`
-- `src/routes/_app.projects.index.tsx`, `_app.projects.$id.tsx`, `_app.dashboard.tsx`
-- `src/components/gantt/GanttPro.tsx`, `GanttBoard.tsx` (if any cost rendering)
-- `src/components/tasks/TaskFormDialog.tsx` (if any cost rendering)
-
-Non-financial `$` usages (e.g. selectors, template literals) are left untouched. Currency-input field hints update from `$/d` → `฿/day`.
-
-## 4. Database migration
-
-```sql
-CREATE TABLE public.project_labor_budget (
-  project_id uuid PRIMARY KEY REFERENCES public.projects(id) ON DELETE CASCADE,
-  estimate_cost numeric NOT NULL DEFAULT 0,
-  updated_at timestamptz NOT NULL DEFAULT now()
-);
-GRANT SELECT, INSERT, UPDATE, DELETE ON public.project_labor_budget TO authenticated;
-GRANT ALL ON public.project_labor_budget TO service_role;
-ALTER TABLE public.project_labor_budget ENABLE ROW LEVEL SECURITY;
-CREATE POLICY "labor budget readable by authenticated"
-  ON public.project_labor_budget FOR SELECT TO authenticated USING (true);
-CREATE POLICY "labor budget writable by authenticated"
-  ON public.project_labor_budget FOR ALL TO authenticated USING (true) WITH CHECK (true);
-CREATE TRIGGER touch_project_labor_budget
-  BEFORE UPDATE ON public.project_labor_budget
-  FOR EACH ROW EXECUTE FUNCTION public.touch_updated_at();
-```
-
-(Matches the open policy style used by the existing `project_costs` table.)
-
-## Out of scope
-- No automatic mirror rows in `project_costs` (avoids drift).
-- No edits to Kanban / Gantt / Resources behavior beyond currency symbol.
-- No changes to RLS on existing tables.
+## 4. Out of scope
+- No DB migration (existing `project_costs` table + RLS already cover this).
+- No edge function — TanStack `createServerFn` is the modular boundary per project conventions; the mock-vs-real swap happens inside it.
+- No changes to the virtual Labor row, Grand Totals, or currency formatting.
+- No "force re-sync / overwrite" mode — keeping the duplicate-init guard simple.
 
 ## Files
-**Create**: `src/lib/format.ts`, migration for `project_labor_budget`.
-**Modify**: `src/components/costs/CostSheet.tsx` (remove card, add virtual labor row + grand total footer + labor budget upsert), plus the currency-using files listed above.
-**Delete**: `LaborTotalCard` component definition inside `CostSheet.tsx`.
+**Create**: `src/lib/crm-sync.mock.ts`, `src/lib/crm-sync.functions.ts`
+**Modify**: `src/components/costs/CostSheet.tsx` (add button + AlertDialog + mutation)
