@@ -388,10 +388,45 @@ export function CostSheet({ projectId }: { projectId: string }) {
             actuals.
           </p>
         </div>
-        <Button size="sm" onClick={() => setAddParentOpen(true)}>
-          <Plus className="size-3.5" /> Add Cost Category
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setCrmSyncOpen(true)}
+          >
+            <CloudDownload className="size-3.5" /> Sync Budget from CRM
+          </Button>
+          <Button size="sm" onClick={() => setAddParentOpen(true)}>
+            <Plus className="size-3.5" /> Add Cost Category
+          </Button>
+        </div>
       </div>
+
+      <AlertDialog open={crmSyncOpen} onOpenChange={setCrmSyncOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Sync Budget from CRM</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will initialize the project budget based on the CRM Presale
+              data. Proceed?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={syncCrm.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={syncCrm.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                syncCrm.mutate();
+              }}
+            >
+              {syncCrm.isPending ? "Syncing…" : "Proceed"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <div className="rounded-xl border bg-card shadow-[var(--shadow-card)]">
         <Table>
