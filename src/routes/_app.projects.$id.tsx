@@ -53,6 +53,7 @@ import {
 } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { Slider } from "@/components/ui/slider";
+import { TaskStatusBadge, ALL_TASK_STATUSES, type TaskStatus } from "@/lib/status";
 
 export const Route = createFileRoute("/_app/projects/$id")({
   head: () => ({ meta: [{ title: "Project — Atelier PM" }] }),
