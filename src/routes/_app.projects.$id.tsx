@@ -244,7 +244,12 @@ function ProjectDetail() {
             <GanttBoard projectId={id} />
           </TabsContent>
           <TabsContent value="gantt-pro" className="mt-4">
-            <GanttPro projectId={id} />
+            <div className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] w-screen px-6">
+              <GanttPro
+                projectId={id}
+                onTaskClick={(taskId) => setSelectedTaskId(taskId)}
+              />
+            </div>
           </TabsContent>
           <TabsContent value="costs" className="mt-4">
             <CostSheet projectId={id} />

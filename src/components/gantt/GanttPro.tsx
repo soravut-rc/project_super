@@ -1,8 +1,22 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Gantt, ViewMode, type Task as GTask } from "gantt-task-react";
-
+import {
+  DndContext,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+  arrayMove,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
 
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -11,7 +25,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { Link2, Trash2 } from "lucide-react";
+import { GripVertical, Link2, Trash2 } from "lucide-react";
 
 type TaskRow = {
   id: string;
@@ -39,11 +53,32 @@ function toISO(d: Date): string {
   return `${y}-${m}-${day}`;
 }
 
-export function GanttPro({ projectId }: { projectId: string }) {
+const ROW_HEIGHT = 44;
+const HEADER_HEIGHT = 50;
+
+export function GanttPro({
+  projectId,
+  onTaskClick,
+}: {
+  projectId: string;
+  onTaskClick?: (taskId: string) => void;
+}) {
   const qc = useQueryClient();
   const [view, setView] = useState<ViewMode>(ViewMode.Week);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
+
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState(1200);
+  useLayoutEffect(() => {
+    if (!containerRef.current) return;
+    const ro = new ResizeObserver((entries) => {
+      const w = entries[0]?.contentRect.width ?? 0;
+      if (w > 0) setContainerWidth(w);
+    });
+    ro.observe(containerRef.current);
+    return () => ro.disconnect();
+  }, []);
 
   const tasksQ = useQuery({
     queryKey: ["gantt-pro-tasks", projectId],
@@ -72,11 +107,27 @@ export function GanttPro({ projectId }: { projectId: string }) {
   const tasks = tasksQ.data ?? [];
   const deps = depsQ.data ?? [];
 
-  // Build set of parent ids
   const parentIds = useMemo(() => {
     const s = new Set<string>();
     for (const t of tasks) if (t.parent_task_id) s.add(t.parent_task_id);
     return s;
+  }, [tasks]);
+
+  // Ordered list (parents then their children), used by both the WBS pane and the chart.
+  const ordered = useMemo(() => {
+    const byParent = new Map<string | null, TaskRow[]>();
+    for (const t of tasks) {
+      const key = t.parent_task_id ?? null;
+      const arr = byParent.get(key) ?? [];
+      arr.push(t);
+      byParent.set(key, arr);
+    }
+    const out: TaskRow[] = [];
+    for (const top of byParent.get(null) ?? []) {
+      out.push(top);
+      for (const child of byParent.get(top.id) ?? []) out.push(child);
+    }
+    return out;
   }, [tasks]);
 
   const { mapped, hiddenCount } = useMemo(() => {
@@ -87,20 +138,6 @@ export function GanttPro({ projectId }: { projectId: string }) {
       depsByTask.set(d.task_id, arr);
     }
     let hidden = 0;
-    // Order: parents first then their children, preserving sort_order.
-    const byParent = new Map<string | null, TaskRow[]>();
-    for (const t of tasks) {
-      const key = t.parent_task_id ?? null;
-      const arr = byParent.get(key) ?? [];
-      arr.push(t);
-      byParent.set(key, arr);
-    }
-    const ordered: TaskRow[] = [];
-    for (const top of byParent.get(null) ?? []) {
-      ordered.push(top);
-      for (const child of byParent.get(top.id) ?? []) ordered.push(child);
-    }
-
     const out: GTask[] = [];
     for (const t of ordered) {
       if (!t.start_date || !t.end_date) {
@@ -117,11 +154,11 @@ export function GanttPro({ projectId }: { projectId: string }) {
         type: isParent ? "project" : "task",
         project: t.parent_task_id ?? undefined,
         dependencies: depsByTask.get(t.id),
-        isDisabled: isParent, // parents are rolled up by DB trigger
+        isDisabled: isParent,
       });
     }
     return { mapped: out, hiddenCount: hidden };
-  }, [tasks, deps, parentIds]);
+  }, [ordered, deps, parentIds]);
 
   const dateMut = useMutation({
     mutationFn: async (t: GTask) => {
@@ -187,12 +224,65 @@ export function GanttPro({ projectId }: { projectId: string }) {
     onError: (e: any) => toast.error(e.message ?? "Failed to remove link"),
   });
 
+  const reorderMut = useMutation({
+    mutationFn: async (updates: { id: string; sort_order: number }[]) => {
+      // Run sequentially — small batches, simpler than upsert on PK without losing other cols.
+      for (const u of updates) {
+        const { error } = await supabase
+          .from("tasks")
+          .update({ sort_order: u.sort_order } as any)
+          .eq("id", u.id);
+        if (error) throw error;
+      }
+    },
+    onMutate: async (updates) => {
+      await qc.cancelQueries({ queryKey: ["gantt-pro-tasks", projectId] });
+      const prev = qc.getQueryData<TaskRow[]>(["gantt-pro-tasks", projectId]);
+      const orderMap = new Map(updates.map((u) => [u.id, u.sort_order]));
+      qc.setQueryData<TaskRow[]>(["gantt-pro-tasks", projectId], (rows) =>
+        (rows ?? [])
+          .map((r) => (orderMap.has(r.id) ? { ...r, sort_order: orderMap.get(r.id)! } : r))
+          .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)),
+      );
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev) qc.setQueryData(["gantt-pro-tasks", projectId], ctx.prev);
+      toast.error(e.message ?? "Failed to reorder");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["gantt-pro-tasks", projectId] });
+    },
+  });
+
+  function handleDragEnd(e: DragEndEvent) {
+    const { active, over } = e;
+    if (!over || active.id === over.id) return;
+    const activeRow = ordered.find((t) => t.id === active.id);
+    const overRow = ordered.find((t) => t.id === over.id);
+    if (!activeRow || !overRow) return;
+    // Respect hierarchy: must share the same parent.
+    if ((activeRow.parent_task_id ?? null) !== (overRow.parent_task_id ?? null)) {
+      toast.info("Tasks can only be reordered within the same parent");
+      return;
+    }
+    const siblings = ordered.filter(
+      (t) => (t.parent_task_id ?? null) === (activeRow.parent_task_id ?? null),
+    );
+    const from = siblings.findIndex((t) => t.id === active.id);
+    const to = siblings.findIndex((t) => t.id === over.id);
+    if (from < 0 || to < 0) return;
+    const next = arrayMove(siblings, from, to);
+    const updates = next.map((t, i) => ({ id: t.id, sort_order: (i + 1) * 10 }));
+    reorderMut.mutate(updates);
+  }
+
   const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
 
   if (tasksQ.isLoading) {
     return <div className="text-sm text-muted-foreground">Loading timeline…</div>;
   }
-  if (mapped.length === 0) {
+  if (mapped.length === 0 && ordered.length === 0) {
     return (
       <div className="text-sm text-muted-foreground">
         No scheduled tasks yet. Add start and end dates to populate the timeline.
@@ -200,8 +290,32 @@ export function GanttPro({ projectId }: { projectId: string }) {
     );
   }
 
+  // Compute column width so the chart fills the available pixels.
+  const WBS_WIDTH = 320;
+  const chartWidth = Math.max(600, containerWidth - WBS_WIDTH - 2);
+  const span = mapped.reduce(
+    (acc, t) => {
+      if (!acc.min || t.start < acc.min) acc.min = t.start;
+      if (!acc.max || t.end > acc.max) acc.max = t.end;
+      return acc;
+    },
+    { min: null as Date | null, max: null as Date | null },
+  );
+  let units = 12;
+  if (span.min && span.max) {
+    const days = Math.max(1, (span.max.getTime() - span.min.getTime()) / 86400000);
+    if (view === ViewMode.Day) units = days;
+    else if (view === ViewMode.Week) units = Math.ceil(days / 7);
+    else units = Math.ceil(days / 30);
+  }
+  const computed = Math.floor(chartWidth / Math.max(units + 2, 4));
+  const columnWidth = Math.max(
+    view === ViewMode.Month ? 120 : view === ViewMode.Week ? 80 : 30,
+    Math.min(computed, view === ViewMode.Month ? 400 : view === ViewMode.Week ? 220 : 100),
+  );
+
   return (
-    <div className="space-y-3">
+    <div ref={containerRef} className="w-full space-y-3">
       <div className="flex items-center gap-2">
         <div className="flex gap-1">
           {[
@@ -237,31 +351,137 @@ export function GanttPro({ projectId }: { projectId: string }) {
       </div>
 
       {mounted && (
-        <div className="border rounded-md overflow-hidden bg-card">
-          <Gantt
-            tasks={mapped}
-            viewMode={view}
-            listCellWidth="180px"
-            columnWidth={view === ViewMode.Month ? 240 : view === ViewMode.Week ? 140 : 60}
-            onDateChange={(t) => {
-              if (parentIds.has(t.id)) {
-                toast.info("Parent dates roll up from sub-tasks");
-                return false;
-              }
-              dateMut.mutate(t);
-            }}
-            onProgressChange={(t) => progressMut.mutate(t)}
-            onDelete={(t) => {
-              if (!confirm(`Delete "${t.name}"?`)) return false;
-              deleteMut.mutate(t.id);
-            }}
-            onDoubleClick={(t) => {
-              const row = taskById.get(t.id);
-              if (row) toast.info(row.title);
-            }}
+        <div className="w-full border rounded-md overflow-hidden bg-card flex">
+          <WbsPane
+            rows={ordered}
+            parentIds={parentIds}
+            width={WBS_WIDTH}
+            onDragEnd={handleDragEnd}
+            onClick={(id) => onTaskClick?.(id)}
           />
+          <div className="flex-1 overflow-x-auto">
+            {mapped.length === 0 ? (
+              <div className="p-6 text-sm text-muted-foreground">
+                No bars to display — add start and end dates to your tasks.
+              </div>
+            ) : (
+              <Gantt
+                tasks={mapped}
+                viewMode={view}
+                listCellWidth=""
+                columnWidth={columnWidth}
+                rowHeight={ROW_HEIGHT}
+                headerHeight={HEADER_HEIGHT}
+                onDateChange={(t) => {
+                  if (parentIds.has(t.id)) {
+                    toast.info("Parent dates roll up from sub-tasks");
+                    return false;
+                  }
+                  dateMut.mutate(t);
+                }}
+                onProgressChange={(t) => progressMut.mutate(t)}
+                onDelete={(t) => {
+                  if (!confirm(`Delete "${t.name}"?`)) return false;
+                  deleteMut.mutate(t.id);
+                }}
+                onClick={(t) => onTaskClick?.(t.id)}
+                onDoubleClick={(t) => onTaskClick?.(t.id)}
+
+              />
+            )}
+          </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function WbsPane({
+  rows,
+  parentIds,
+  width,
+  onDragEnd,
+  onClick,
+}: {
+  rows: TaskRow[];
+  parentIds: Set<string>;
+  width: number;
+  onDragEnd: (e: DragEndEvent) => void;
+  onClick: (id: string) => void;
+}) {
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+  );
+
+  return (
+    <div
+      className="shrink-0 border-r bg-muted/30"
+      style={{ width }}
+    >
+      <div
+        className="flex items-center px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground border-b"
+        style={{ height: HEADER_HEIGHT }}
+      >
+        Task
+      </div>
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+        <SortableContext items={rows.map((r) => r.id)} strategy={verticalListSortingStrategy}>
+          {rows.map((r) => (
+            <WbsRow
+              key={r.id}
+              row={r}
+              isParent={parentIds.has(r.id)}
+              onClick={() => onClick(r.id)}
+            />
+          ))}
+        </SortableContext>
+      </DndContext>
+    </div>
+  );
+}
+
+function WbsRow({
+  row,
+  isParent,
+  onClick,
+}: {
+  row: TaskRow;
+  isParent: boolean;
+  onClick: () => void;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: row.id });
+  const style: React.CSSProperties = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    height: ROW_HEIGHT,
+    opacity: isDragging ? 0.5 : 1,
+  };
+  return (
+    <div
+      ref={setNodeRef}
+      style={style}
+      className="flex items-center gap-2 px-2 border-b text-sm hover:bg-accent/40 cursor-pointer"
+      onClick={onClick}
+    >
+      <button
+        type="button"
+        className="p-1 text-muted-foreground hover:text-foreground cursor-grab touch-none"
+        {...attributes}
+        {...listeners}
+        onClick={(e) => e.stopPropagation()}
+        aria-label="Drag to reorder"
+      >
+        <GripVertical className="size-3.5" />
+      </button>
+      <span
+        className={
+          "truncate " +
+          (isParent ? "font-semibold" : row.parent_task_id ? "pl-4 text-muted-foreground" : "")
+        }
+      >
+        {row.title}
+      </span>
     </div>
   );
 }

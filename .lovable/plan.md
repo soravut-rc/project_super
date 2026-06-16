@@ -1,53 +1,42 @@
-## Goal
-Add a new "Timeline (Pro)" tab powered by a real Gantt library, while preserving the existing custom timeline as "Timeline (Legacy)". No data or logic from the current GanttBoard is removed.
+# Timeline (Pro) UX/UI Polish
 
-## Library choice
-Use **gantt-task-react** (`gantt-task-react`):
-- Pure React component, MIT licensed, ~30KB.
-- Supports hierarchy (project/task), progress, FS/SS/FF/SF dependencies with arrows.
-- Built-in drag-to-move, drag-to-resize, progress drag, and `onDateChange`/`onProgressChange`/`onDelete`/`onDoubleClick` events.
-- Compatible with TanStack Start SSR (client-side only render via dynamic guard).
-- (frappe-gantt is jQuery-flavored; dhtmlx-gantt non-Pro is GPL — both worse fits.)
+## 1. Full-width layout (Pro tab only)
 
-Note: gantt-task-react does NOT ship a built-in "drag to connect" gesture. We'll provide dependency creation via a small "Link…" affordance in a row's context menu / right-pane button (pick predecessor → creates row in `task_dependencies`). Move/resize/progress all use library events. This will be called out in the UI as the only constraint vs. the spec.
+`src/routes/_app.projects.$id.tsx` wraps the whole page in `max-w-7xl mx-auto px-6 py-10`, which caps the Gantt at ~1280px on ultra-wide screens. Other tabs (Kanban, Risks, Costs) actually benefit from that constraint, so we won't remove it globally.
 
-## Changes
+Approach:
+- Keep the page wrapper as-is for header + other tabs.
+- Make the `gantt-pro` `TabsContent` break out of the wrapper: render it inside a full-bleed container (`w-screen relative left-1/2 right-1/2 -mx-[50vw]` pattern, or move the wrapper to apply only to non-pro tabs).
+- Inside `GanttPro.tsx`, set the chart container to `w-full` and let `gantt-task-react` size to it. Recompute `columnWidth` based on available width so bars expand.
 
-### 1. Tabs (`src/routes/_app.projects.$id.tsx`)
-- Rename existing trigger label `Timeline` → `Timeline (Legacy)` (keep `value="gantt"` so URLs/state don't break).
-- Add new trigger `Timeline (Pro)` with `value="gantt-pro"`.
-- Add matching `<TabsContent value="gantt-pro">` rendering the new `<GanttPro projectId={id} />`.
-- Legacy `<GanttBoard />` untouched.
+## 2. Click-to-edit a task bar
 
-### 2. New component `src/components/gantt/GanttPro.tsx`
-- Own React Query keys: `["gantt-pro-tasks", projectId]` and `["gantt-pro-deps", projectId]` — fully isolated from legacy `["gantt-tasks", …]` / `["tasks", …]` caches.
-- Fetch in parallel:
-  - `tasks` (id, title, start_date, end_date, parent_task_id, progress, sort_order) ordered by sort_order.
-  - `task_dependencies` (task_id, depends_on_task_id).
-- Map to library types:
-  - Each parent with children → `type: "project"`, children → `type: "task"`, `project: parent.id`.
-  - `dependencies: [depends_on_task_id, …]` (FS links rendered as arrows).
-  - `progress` from tasks.progress (default 0).
-  - Skip rows missing `start_date`/`end_date` with a top banner ("N tasks hidden — set dates to display").
-- Render `<Gantt …>` only on the client (guard with `typeof window !== "undefined"` + `useState` mount flag) to avoid SSR ReferenceErrors.
-- View-mode switcher (Day/Week/Month) and "Today" scroll.
+`GanttPro` currently has `onDoubleClick` that just toasts the title. The Kanban already opens `TaskDetailDialog` via `setSelectedTaskId` on the parent route.
 
-### 3. Mutations (GanttPro only, all hit Supabase directly)
-- `onDateChange(task)` → update `tasks.start_date` + `end_date` for that row. Parents are read-only (DB trigger recalculates); show toast if user tries to drag a parent.
-- `onProgressChange(task)` → update `tasks.progress`.
-- `onDelete(task)` → confirm + delete row.
-- `onDoubleClick(task)` → open existing `TaskFormDialog` in edit mode (reuses unified form, no duplication).
-- Dependency creation: small "Link predecessor" button on each row → popover listing sibling tasks → insert into `task_dependencies` `{ task_id, depends_on_task_id }`. Delete arrow via right-click on row → "Remove link…" submenu listing current predecessors.
-- All mutations `invalidateQueries({ queryKey: ["gantt-pro-…"] })` only — legacy cache untouched.
+Approach:
+- Lift task-selection state to the parent route, OR pass an `onTaskClick(id)` callback into `GanttPro`.
+- Wire `gantt-task-react`'s `onDoubleClick` (and `onClick`/`onSelect`) to call `onTaskClick(task.id)`.
+- The existing `TaskDetailDialog` in `_app.projects.$id.tsx` then opens with the clicked task — same modal the Kanban uses, no duplication.
+- Skip opening the modal for parent rows (already disabled for date drag) — or allow it but keep the date fields locked via the existing `lockDates` logic.
 
-### 4. Install
-- `bun add gantt-task-react` and import its CSS once inside `GanttPro.tsx` (`import "gantt-task-react/dist/index.css"`).
+## 3. Vertical drag-to-reorder in the left WBS pane
 
-## Out of scope (called out explicitly)
-- No changes to legacy `GanttBoard.tsx`, Kanban, or TaskFormDialog beyond reusing them.
-- Native drag-to-connect gesture is not supported by gantt-task-react; dependency creation uses the popover flow described above. If you require true drag-to-connect, we'd need to switch to dhtmlx-gantt (license review needed) or build a custom SVG overlay — say the word and I'll revise.
+`gantt-task-react` does NOT expose a built-in row-reorder API. To deliver this without forking the library:
+- Render our own compact WBS list to the left of the Gantt (a thin `dnd-kit` sortable list mirroring the task order shown in the chart), and let `gantt-task-react` keep its own list cell hidden (`listCellWidth=""`).
+- On drop, recompute `sort_order` for the affected sibling group (respecting `parent_task_id`: a child can only be reordered among its siblings; top-level tasks reorder among other top-level tasks) and `UPDATE tasks SET sort_order = ...` in a single batched call.
+- Invalidate `["gantt-pro-tasks", projectId]` so the chart re-renders in the new order.
+- Use the existing `sort_order` column (already ordered by it in the query).
 
-## Files
-- **edit**: `src/routes/_app.projects.$id.tsx` (tab rename + new tab)
-- **create**: `src/components/gantt/GanttPro.tsx`
-- **edit**: `package.json` (via `bun add gantt-task-react`)
+Trade-off: we lose the library's built-in left table, but gain real drag-to-reorder and a cleaner visual. If you'd rather keep the library's left table and skip reorder, say so and I'll drop step 3.
+
+## Files to touch
+
+- `src/routes/_app.projects.$id.tsx` — full-bleed wrapper for `gantt-pro` tab, pass `onTaskClick` to `GanttPro`, reuse existing `TaskDetailDialog`.
+- `src/components/gantt/GanttPro.tsx` — `w-full` container, dynamic `columnWidth`, hide library list cell, add `dnd-kit` sortable WBS pane, wire click → `onTaskClick`, add reorder mutation.
+- (deps) `bun add @dnd-kit/core @dnd-kit/sortable @dnd-kit/utilities` if not already present.
+
+## Out of scope
+
+- No DB schema changes (`sort_order` already exists).
+- No changes to Legacy Timeline, Kanban, or other tabs.
+- No changes to parent-date roll-up logic.
