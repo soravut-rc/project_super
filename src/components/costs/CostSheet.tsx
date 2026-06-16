@@ -1141,6 +1141,15 @@ function EditCostDialog({
                       </FormItem>
                     )}
                   />
+                  <FormItem>
+                    <FormLabel>Actual cost</FormLabel>
+                    <FormControl>
+                      <Input type="text" value={currency(actualSum)} disabled readOnly />
+                    </FormControl>
+                    <p className="text-[11px] text-muted-foreground">
+                      Auto-calculated from child items.
+                    </p>
+                  </FormItem>
                 </>
               ) : (
                 <>
