@@ -904,6 +904,7 @@ function TaskDetailDialog({
                 )}
               </div>
 
+              <TaskResourceSection taskId={task.id} projectId={projectId} />
 
               <div className="pt-4 mt-2 border-t flex justify-end">
                 <AlertDialog>
