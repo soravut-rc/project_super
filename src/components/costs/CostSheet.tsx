@@ -1026,10 +1026,12 @@ const editChildSchema = z.object({
 
 function EditCostDialog({
   row,
+  actualSum = 0,
   onOpenChange,
   onSubmit,
 }: {
   row: CostRow | null;
+  actualSum?: number;
   onOpenChange: (o: boolean) => void;
   onSubmit: (patch: Partial<CostRow>) => void;
 }) {
