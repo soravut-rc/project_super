@@ -21,6 +21,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { KanbanBoard, type KanbanTask, type TaskMove } from "@/components/kanban";
 import { GanttBoard } from "@/components/gantt/GanttBoard";
+import { GanttPro } from "@/components/gantt/GanttPro";
 import { CostSheet } from "@/components/costs/CostSheet";
 import { RiskRegister } from "@/components/risks/RiskRegister";
 import { IssueBoard } from "@/components/issues/IssueBoard";
@@ -226,7 +227,8 @@ function ProjectDetail() {
         <Tabs defaultValue="kanban">
           <TabsList>
             <TabsTrigger value="kanban">Kanban</TabsTrigger>
-            <TabsTrigger value="gantt">Timeline</TabsTrigger>
+            <TabsTrigger value="gantt">Timeline (Legacy)</TabsTrigger>
+            <TabsTrigger value="gantt-pro">Timeline (Pro)</TabsTrigger>
             <TabsTrigger value="costs">Cost Sheet</TabsTrigger>
             <TabsTrigger value="risks">Risks</TabsTrigger>
             <TabsTrigger value="issues">Issues &amp; Defects</TabsTrigger>
@@ -240,6 +242,9 @@ function ProjectDetail() {
           </TabsContent>
           <TabsContent value="gantt" className="mt-4">
             <GanttBoard projectId={id} />
+          </TabsContent>
+          <TabsContent value="gantt-pro" className="mt-4">
+            <GanttPro projectId={id} />
           </TabsContent>
           <TabsContent value="costs" className="mt-4">
             <CostSheet projectId={id} />
