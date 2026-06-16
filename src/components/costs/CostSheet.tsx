@@ -175,6 +175,19 @@ export function CostSheet({ projectId }: { projectId: string }) {
   const [addChildFor, setAddChildFor] = useState<CostRow | null>(null);
   const [editRow, setEditRow] = useState<CostRow | null>(null);
   const [deleteRow, setDeleteRow] = useState<CostRow | null>(null);
+  const [crmSyncOpen, setCrmSyncOpen] = useState(false);
+
+  const syncCrmFn = useServerFn(syncBudgetFromCrm);
+  const syncCrm = useMutation({
+    mutationFn: () => syncCrmFn({ data: { projectId } }),
+    onSuccess: (res) => {
+      toast.success(`Budget initialized from CRM (${res.inserted} rows)`);
+      qc.invalidateQueries({ queryKey: key });
+      setCrmSyncOpen(false);
+    },
+    onError: (e: any) =>
+      toast.error(e?.message ?? "Failed to sync budget from CRM"),
+  });
 
   const toggle = (id: string) =>
     setExpanded((p) => ({ ...p, [id]: !(p[id] ?? true) }));
