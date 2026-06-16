@@ -57,8 +57,7 @@ export type ProjectResource = {
   rate_per_day: number;
 };
 
-const currency = (n: number) =>
-  n.toLocaleString(undefined, { style: "currency", currency: "USD" });
+import { formatCurrency as currency } from "@/lib/format";
 
 export function ResourcePool({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
