@@ -856,15 +856,13 @@ function AddParentDialog({
                 </FormItem>
               )}
             />
-            <FormItem>
-              <FormLabel>Actual cost</FormLabel>
-              <FormControl>
-                <Input type="text" value={currency(0)} disabled readOnly />
-              </FormControl>
+            <div className="space-y-2">
+              <Label>Actual cost</Label>
+              <Input type="text" value={currency(0)} disabled readOnly />
               <p className="text-[11px] text-muted-foreground">
                 Auto-calculated from child items as they are added.
               </p>
-            </FormItem>
+            </div>
             <DialogFooter>
               <Button
                 type="button"
