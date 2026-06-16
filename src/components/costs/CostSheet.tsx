@@ -84,8 +84,9 @@ type CostRow = {
   created_at: string | null;
 };
 
-const currency = (n: number) =>
-  n.toLocaleString(undefined, { style: "currency", currency: "USD" });
+import { formatCurrency as currency } from "@/lib/format";
+
+const VIRTUAL_LABOR_ID = "__virtual_labor__";
 
 export function CostSheet({ projectId }: { projectId: string }) {
   const { user } = useAuth();
