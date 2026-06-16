@@ -171,6 +171,48 @@ export type Database = {
           },
         ]
       }
+      project_resources: {
+        Row: {
+          created_at: string | null
+          id: string
+          name: string
+          project_id: string
+          rate_per_day: number
+          role: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          id?: string
+          name: string
+          project_id: string
+          rate_per_day?: number
+          role?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          id?: string
+          name?: string
+          project_id?: string
+          rate_per_day?: number
+          role?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_resources_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "project_summary_view"
+            referencedColumns: ["project_id"]
+          },
+          {
+            foreignKeyName: "project_resources_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       project_risks: {
         Row: {
           category: string | null
@@ -352,6 +394,48 @@ export type Database = {
           },
           {
             foreignKeyName: "task_dependencies_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      task_resources: {
+        Row: {
+          allocated_mandays: number
+          created_at: string | null
+          id: string
+          resource_id: string
+          task_id: string
+          total_cost: number | null
+        }
+        Insert: {
+          allocated_mandays?: number
+          created_at?: string | null
+          id?: string
+          resource_id: string
+          task_id: string
+          total_cost?: number | null
+        }
+        Update: {
+          allocated_mandays?: number
+          created_at?: string | null
+          id?: string
+          resource_id?: string
+          task_id?: string
+          total_cost?: number | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "task_resources_resource_id_fkey"
+            columns: ["resource_id"]
+            isOneToOne: false
+            referencedRelation: "project_resources"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "task_resources_task_id_fkey"
             columns: ["task_id"]
             isOneToOne: false
             referencedRelation: "tasks"
