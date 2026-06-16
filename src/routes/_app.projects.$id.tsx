@@ -25,6 +25,8 @@ import { GanttPro } from "@/components/gantt/GanttPro";
 import { CostSheet } from "@/components/costs/CostSheet";
 import { RiskRegister } from "@/components/risks/RiskRegister";
 import { IssueBoard } from "@/components/issues/IssueBoard";
+import { ResourcePool } from "@/components/resources/ResourcePool";
+import { TaskResourceSection } from "@/components/resources/TaskResourceSection";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
 import { TaskFormDialog } from "@/components/tasks/TaskFormDialog";
@@ -230,6 +232,7 @@ function ProjectDetail() {
             <TabsTrigger value="gantt">Timeline (Legacy)</TabsTrigger>
             <TabsTrigger value="gantt-pro">Timeline (Pro)</TabsTrigger>
             <TabsTrigger value="costs">Cost Sheet</TabsTrigger>
+            <TabsTrigger value="resources">Resources</TabsTrigger>
             <TabsTrigger value="risks">Risks</TabsTrigger>
             <TabsTrigger value="issues">Issues &amp; Defects</TabsTrigger>
           </TabsList>
@@ -254,6 +257,9 @@ function ProjectDetail() {
           </TabsContent>
           <TabsContent value="costs" className="mt-4">
             <CostSheet projectId={id} />
+          </TabsContent>
+          <TabsContent value="resources" className="mt-4">
+            <ResourcePool projectId={id} />
           </TabsContent>
           <TabsContent value="risks" className="mt-4">
             <RiskRegister projectId={id} />
@@ -898,6 +904,7 @@ function TaskDetailDialog({
                 )}
               </div>
 
+              <TaskResourceSection taskId={task.id} projectId={projectId} />
 
               <div className="pt-4 mt-2 border-t flex justify-end">
                 <AlertDialog>
