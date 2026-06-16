@@ -698,6 +698,14 @@ export function CostSheet({ projectId }: { projectId: string }) {
       />
       <EditCostDialog
         row={editRow}
+        actualSum={
+          editRow && !editRow.parent_id
+            ? (childrenByParent[editRow.id] ?? []).reduce(
+                (s, c) => s + (Number(c.actual_cost) || 0),
+                0,
+              )
+            : 0
+        }
         onOpenChange={(o) => !o && setEditRow(null)}
         onSubmit={(patch) => {
           if (editRow) updateRow.mutate({ id: editRow.id, patch });
