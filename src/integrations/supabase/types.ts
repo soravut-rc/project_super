@@ -171,6 +171,39 @@ export type Database = {
           },
         ]
       }
+      project_labor_budget: {
+        Row: {
+          estimate_cost: number
+          project_id: string
+          updated_at: string
+        }
+        Insert: {
+          estimate_cost?: number
+          project_id: string
+          updated_at?: string
+        }
+        Update: {
+          estimate_cost?: number
+          project_id?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "project_labor_budget_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: true
+            referencedRelation: "project_summary_view"
+            referencedColumns: ["project_id"]
+          },
+          {
+            foreignKeyName: "project_labor_budget_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: true
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       project_resources: {
         Row: {
           created_at: string | null

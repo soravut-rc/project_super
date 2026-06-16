@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Lock, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,6 +28,7 @@ import {
   Table,
   TableHeader,
   TableBody,
+  TableFooter,
   TableHead,
   TableRow,
   TableCell,
@@ -84,8 +85,9 @@ type CostRow = {
   created_at: string | null;
 };
 
-const currency = (n: number) =>
-  n.toLocaleString(undefined, { style: "currency", currency: "USD" });
+import { formatCurrency as currency } from "@/lib/format";
+
+const VIRTUAL_LABOR_ID = "__virtual_labor__";
 
 export function CostSheet({ projectId }: { projectId: string }) {
   const { user } = useAuth();
@@ -107,16 +109,64 @@ export function CostSheet({ projectId }: { projectId: string }) {
     },
   });
 
+  // Live labor actuals rolled up from task_resources
+  const laborKey = ["project-labor-total", projectId] as const;
+  const { data: laborActual = 0 } = useQuery<number>({
+    queryKey: laborKey,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("task_resources")
+        .select("total_cost, tasks!inner(project_id)")
+        .eq("tasks.project_id", projectId);
+      if (error) throw error;
+      return (data ?? []).reduce(
+        (s: number, r: any) => s + (Number(r.total_cost) || 0),
+        0,
+      );
+    },
+  });
+
+  // Persisted estimate for the auto-labor row
+  const laborBudgetKey = ["project-labor-budget", projectId] as const;
+  const { data: laborEstimate = 0 } = useQuery<number>({
+    queryKey: laborBudgetKey,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("project_labor_budget")
+        .select("estimate_cost")
+        .eq("project_id", projectId)
+        .maybeSingle();
+      if (error) throw error;
+      return Number(data?.estimate_cost) || 0;
+    },
+  });
+
+  const virtualLaborRow: CostRow = useMemo(
+    () => ({
+      id: VIRTUAL_LABOR_ID,
+      project_id: projectId,
+      parent_id: null,
+      category: "Labor",
+      item_description: "Auto-Calculated Labor (From Tasks)",
+      estimate_cost: laborEstimate,
+      actual_cost: laborActual,
+      is_unplanned: false,
+      remarks: "Auto-rolled up from Resource allocations on tasks.",
+      created_at: null,
+    }),
+    [projectId, laborEstimate, laborActual],
+  );
+
   const { parents, childrenByParent } = useMemo(() => {
-    const parents = rows.filter((r) => !r.parent_id);
+    const realParents = rows.filter((r) => !r.parent_id);
     const childrenByParent: Record<string, CostRow[]> = {};
     for (const r of rows) {
       if (r.parent_id) {
         (childrenByParent[r.parent_id] ??= []).push(r);
       }
     }
-    return { parents, childrenByParent };
-  }, [rows]);
+    return { parents: [virtualLaborRow, ...realParents], childrenByParent };
+  }, [rows, virtualLaborRow]);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [addParentOpen, setAddParentOpen] = useState(false);
@@ -276,9 +326,44 @@ export function CostSheet({ projectId }: { projectId: string }) {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 
+  const updateLaborEstimate = useMutation({
+    mutationFn: async (estimate: number) => {
+      const { error } = await supabase
+        .from("project_labor_budget")
+        .upsert(
+          { project_id: projectId, estimate_cost: estimate },
+          { onConflict: "project_id" },
+        );
+      if (error) throw error;
+    },
+    onMutate: async (estimate) => {
+      await qc.cancelQueries({ queryKey: laborBudgetKey });
+      const prev = qc.getQueryData<number>(laborBudgetKey);
+      qc.setQueryData<number>(laborBudgetKey, estimate);
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev !== undefined) qc.setQueryData(laborBudgetKey, ctx.prev);
+      toast.error(e?.message ?? "Failed to update labor budget");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: laborBudgetKey }),
+  });
+
+  // Grand totals across all parents (incl. virtual labor row)
+  const grandEstimate = parents.reduce((s, p) => {
+    if (p.id === VIRTUAL_LABOR_ID) return s + (Number(p.estimate_cost) || 0);
+    return s + (Number(p.estimate_cost) || 0);
+  }, 0);
+  const grandActual = parents.reduce((s, p) => {
+    if (p.id === VIRTUAL_LABOR_ID) return s + (Number(p.actual_cost) || 0);
+    const kids = childrenByParent[p.id] ?? [];
+    return s + kids.reduce((cs, c) => cs + (Number(c.actual_cost) || 0), 0);
+  }, 0);
+  const grandVariance = grandEstimate - grandActual;
+
   return (
     <div className="space-y-4">
-      <LaborTotalCard projectId={projectId} />
+
 
       <div className="flex items-center justify-between">
         <div>
@@ -322,35 +407,49 @@ export function CostSheet({ projectId }: { projectId: string }) {
               </TableRow>
             )}
             {parents.map((p) => {
+              const isVirtual = p.id === VIRTUAL_LABOR_ID;
               const kids = childrenByParent[p.id] ?? [];
-              const aggActual = kids.reduce(
-                (s, c) => s + (Number(c.actual_cost) || 0),
-                0,
-              );
+              const aggActual = isVirtual
+                ? Number(p.actual_cost) || 0
+                : kids.reduce((s, c) => s + (Number(c.actual_cost) || 0), 0);
               const estimate = Number(p.estimate_cost) || 0;
               const variance = estimate - aggActual;
               const open = isOpen(p.id) && kids.length > 0;
 
               return (
                 <Fragment key={p.id}>
-                  <TableRow className="bg-muted/40 hover:bg-muted/60 font-medium">
+                  <TableRow
+                    className={cn(
+                      "font-medium",
+                      isVirtual
+                        ? "bg-primary/5 hover:bg-primary/10"
+                        : "bg-muted/40 hover:bg-muted/60",
+                    )}
+                  >
                     <TableCell>
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => kids.length && toggle(p.id)}
-                          className={cn(
-                            "inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground",
-                            !kids.length && "opacity-30 cursor-default",
-                          )}
-                          aria-label={open ? "Collapse" : "Expand"}
-                        >
-                          {open ? (
-                            <ChevronDown className="size-4" />
-                          ) : (
-                            <ChevronRight className="size-4" />
-                          )}
-                        </button>
+                        {isVirtual ? (
+                          <Lock
+                            className="size-3.5 text-muted-foreground"
+                            aria-label="Locked"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => kids.length && toggle(p.id)}
+                            className={cn(
+                              "inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground",
+                              !kids.length && "opacity-30 cursor-default",
+                            )}
+                            aria-label={open ? "Collapse" : "Expand"}
+                          >
+                            {open ? (
+                              <ChevronDown className="size-4" />
+                            ) : (
+                              <ChevronRight className="size-4" />
+                            )}
+                          </button>
+                        )}
                         <span>{p.item_description}</span>
                       </div>
                     </TableCell>
@@ -358,10 +457,35 @@ export function CostSheet({ projectId }: { projectId: string }) {
                       <Badge variant="secondary">{p.category}</Badge>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {currency(estimate)}
+                      {isVirtual ? (
+                        <Input
+                          type="number"
+                          min="0"
+                          step="1"
+                          defaultValue={estimate}
+                          key={estimate}
+                          className="h-7 w-28 ml-auto text-right tabular-nums"
+                          onBlur={(e) => {
+                            const v = Number(e.target.value);
+                            if (!isFinite(v) || v < 0) return;
+                            if (v === estimate) return;
+                            updateLaborEstimate.mutate(v);
+                          }}
+                          title="Budget for auto-calculated labor"
+                        />
+                      ) : (
+                        currency(estimate)
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {currency(aggActual)}
+                      <div className="flex items-center justify-end gap-1">
+                        {isVirtual && (
+                          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                            from tasks
+                          </span>
+                        )}
+                        <span>{currency(aggActual)}</span>
+                      </div>
                     </TableCell>
                     <TableCell
                       className={cn(
@@ -377,37 +501,44 @@ export function CostSheet({ projectId }: { projectId: string }) {
                       {p.remarks ?? "—"}
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-0.5">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-7"
-                          onClick={() => setAddChildFor(p)}
-                          title="Add sub-item"
-                        >
-                          <Plus className="size-3.5" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-7"
-                          onClick={() => setEditRow(p)}
-                          title="Edit"
-                        >
-                          <Pencil className="size-3.5" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => setDeleteRow(p)}
-                          title="Delete"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </div>
+                      {isVirtual ? (
+                        <span className="text-[11px] text-muted-foreground italic pr-2">
+                          Edit via Tasks
+                        </span>
+                      ) : (
+                        <div className="flex items-center justify-end gap-0.5">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-7"
+                            onClick={() => setAddChildFor(p)}
+                            title="Add sub-item"
+                          >
+                            <Plus className="size-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-7"
+                            onClick={() => setEditRow(p)}
+                            title="Edit"
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => setDeleteRow(p)}
+                            title="Delete"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
+
 
                   {open &&
                     kids.map((c) => {
@@ -478,6 +609,30 @@ export function CostSheet({ projectId }: { projectId: string }) {
               );
             })}
           </TableBody>
+          {!isLoading && parents.length > 0 && (
+            <TableFooter>
+              <TableRow className="bg-muted/60 font-semibold border-t-2">
+                <TableCell colSpan={2}>Grand Total</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {currency(grandEstimate)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {currency(grandActual)}
+                </TableCell>
+                <TableCell
+                  className={cn(
+                    "text-right tabular-nums",
+                    grandVariance < 0
+                      ? "text-destructive"
+                      : "text-success",
+                  )}
+                >
+                  {currency(grandVariance)}
+                </TableCell>
+                <TableCell colSpan={2} />
+              </TableRow>
+            </TableFooter>
+          )}
         </Table>
       </div>
 
@@ -529,42 +684,6 @@ export function CostSheet({ projectId }: { projectId: string }) {
   );
 }
 
-function LaborTotalCard({ projectId }: { projectId: string }) {
-  const { data: total = 0 } = useQuery<number>({
-    queryKey: ["project-labor-total", projectId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("task_resources")
-        .select("total_cost, tasks!inner(project_id)")
-        .eq("tasks.project_id", projectId);
-      if (error) throw error;
-      return (data ?? []).reduce(
-        (s: number, r: any) => s + (Number(r.total_cost) || 0),
-        0,
-      );
-    },
-  });
-
-  return (
-    <div className="rounded-xl border bg-card shadow-[var(--shadow-card)] p-4 flex items-center justify-between gap-4">
-      <div>
-        <div className="text-xs text-muted-foreground uppercase tracking-wide">
-          Total Labor Cost
-        </div>
-        <div className="font-serif text-2xl tabular-nums mt-0.5">
-          {currency(total)}
-        </div>
-        <div className="text-[11px] text-muted-foreground mt-1">
-          Auto-computed from resource allocations across all tasks. Add a
-          "Labor" category below to track this against budget.
-        </div>
-      </div>
-      <Badge variant="secondary" className="shrink-0">
-        From Resources
-      </Badge>
-    </div>
-  );
-}
 
 // ---------------- Add Parent Dialog ----------------
 const parentSchema = z.object({

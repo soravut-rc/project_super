@@ -57,8 +57,7 @@ export type ProjectResource = {
   rate_per_day: number;
 };
 
-const currency = (n: number) =>
-  n.toLocaleString(undefined, { style: "currency", currency: "USD" });
+import { formatCurrency as currency } from "@/lib/format";
 
 export function ResourcePool({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
@@ -393,7 +392,7 @@ function ResourceFormDialog({
             </Select>
           </div>
           <div className="space-y-1.5">
-            <label className="text-sm font-medium">Rate per day (USD)</label>
+            <label className="text-sm font-medium">Rate per day (THB)</label>
             <Input
               type="number"
               min="0"

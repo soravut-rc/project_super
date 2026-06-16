@@ -22,8 +22,7 @@ type TaskResource = {
   resource: ProjectResource | null;
 };
 
-const currency = (n: number) =>
-  n.toLocaleString(undefined, { style: "currency", currency: "USD" });
+import { formatCurrency as currency } from "@/lib/format";
 
 export function TaskResourceSection({
   taskId,
@@ -163,7 +162,7 @@ export function TaskResourceSection({
                     <SelectItem key={r.id} value={r.id}>
                       {r.name}
                       {r.role ? ` · ${r.role}` : ""} ·{" "}
-                      {currency(Number(r.rate_per_day) || 0)}/d
+                      {currency(Number(r.rate_per_day) || 0)}/day
                     </SelectItem>
                   ))
                 )}
@@ -230,7 +229,7 @@ export function TaskResourceSection({
                   {r?.name ?? "(removed)"}
                 </div>
                 <div className="text-muted-foreground">
-                  {r?.role ?? "—"} · {currency(rate)}/d
+                  {r?.role ?? "—"} · {currency(rate)}/day
                 </div>
               </div>
               <Input
