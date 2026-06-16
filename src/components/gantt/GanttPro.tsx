@@ -25,7 +25,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { GripVertical, Link2, Trash2 } from "lucide-react";
+import { GripVertical, Link2, Plus, Trash2 } from "lucide-react";
 
 type TaskRow = {
   id: string;
@@ -52,16 +52,44 @@ function toISO(d: Date): string {
   const day = String(d.getDate()).padStart(2, "0");
   return `${y}-${m}-${day}`;
 }
+const dateFmt = new Intl.DateTimeFormat(undefined, {
+  day: "2-digit",
+  month: "short",
+});
+function fmtDate(s: string | null): string {
+  if (!s) return "—";
+  try {
+    return dateFmt.format(parseDate(s));
+  } catch {
+    return "—";
+  }
+}
 
 const ROW_HEIGHT = 44;
 const HEADER_HEIGHT = 50;
+const WBS_WIDTH = 420;
+const ROW_GRID = "grid-cols-[28px_minmax(0,1fr)_84px_84px]";
+
+// Resolve a CSS custom property to an actual color string (oklch/hsl/etc).
+function cssVar(name: string, fallback: string): string {
+  if (typeof window === "undefined") return fallback;
+  const v = getComputedStyle(document.documentElement)
+    .getPropertyValue(name)
+    .trim();
+  if (!v) return fallback;
+  // If it's a bare oklch/hsl triple, wrap it.
+  if (/^[\d.\s%/-]+$/.test(v)) return `oklch(${v})`;
+  return v;
+}
 
 export function GanttPro({
   projectId,
   onTaskClick,
+  onAddTask,
 }: {
   projectId: string;
   onTaskClick?: (taskId: string) => void;
+  onAddTask?: () => void;
 }) {
   const qc = useQueryClient();
   const [view, setView] = useState<ViewMode>(ViewMode.Week);
@@ -79,6 +107,25 @@ export function GanttPro({
     ro.observe(containerRef.current);
     return () => ro.disconnect();
   }, []);
+
+  // Resolve theme colors once per mount (re-runs if html class flips would need
+  // an observer, but switching themes within the page is rare here).
+  const themeColors = useMemo(() => {
+    if (!mounted) {
+      return {
+        primary: "#3b82f6",
+        primaryFg: "#ffffff",
+        muted: "#94a3b8",
+        mutedFg: "#1e293b",
+      };
+    }
+    return {
+      primary: cssVar("--primary", "#3b82f6"),
+      primaryFg: cssVar("--primary-foreground", "#ffffff"),
+      muted: cssVar("--muted-foreground", "#94a3b8"),
+      mutedFg: cssVar("--foreground", "#1e293b"),
+    };
+  }, [mounted]);
 
   const tasksQ = useQuery({
     queryKey: ["gantt-pro-tasks", projectId],
@@ -113,7 +160,6 @@ export function GanttPro({
     return s;
   }, [tasks]);
 
-  // Ordered list (parents then their children), used by both the WBS pane and the chart.
   const ordered = useMemo(() => {
     const byParent = new Map<string | null, TaskRow[]>();
     for (const t of tasks) {
@@ -145,6 +191,8 @@ export function GanttPro({
         continue;
       }
       const isParent = parentIds.has(t.id);
+      const barColor = isParent ? themeColors.muted : themeColors.primary;
+      const barProgress = themeColors.primaryFg;
       out.push({
         id: t.id,
         name: t.title,
@@ -155,10 +203,16 @@ export function GanttPro({
         project: t.parent_task_id ?? undefined,
         dependencies: depsByTask.get(t.id),
         isDisabled: isParent,
+        styles: {
+          backgroundColor: barColor,
+          backgroundSelectedColor: barColor,
+          progressColor: barProgress,
+          progressSelectedColor: barProgress,
+        },
       });
     }
     return { mapped: out, hiddenCount: hidden };
-  }, [ordered, deps, parentIds]);
+  }, [ordered, deps, parentIds, themeColors]);
 
   const dateMut = useMutation({
     mutationFn: async (t: GTask) => {
@@ -226,7 +280,6 @@ export function GanttPro({
 
   const reorderMut = useMutation({
     mutationFn: async (updates: { id: string; sort_order: number }[]) => {
-      // Run sequentially — small batches, simpler than upsert on PK without losing other cols.
       for (const u of updates) {
         const { error } = await supabase
           .from("tasks")
@@ -261,7 +314,6 @@ export function GanttPro({
     const activeRow = ordered.find((t) => t.id === active.id);
     const overRow = ordered.find((t) => t.id === over.id);
     if (!activeRow || !overRow) return;
-    // Respect hierarchy: must share the same parent.
     if ((activeRow.parent_task_id ?? null) !== (overRow.parent_task_id ?? null)) {
       toast.info("Tasks can only be reordered within the same parent");
       return;
@@ -277,21 +329,7 @@ export function GanttPro({
     reorderMut.mutate(updates);
   }
 
-  const taskById = useMemo(() => new Map(tasks.map((t) => [t.id, t])), [tasks]);
-
-  if (tasksQ.isLoading) {
-    return <div className="text-sm text-muted-foreground">Loading timeline…</div>;
-  }
-  if (mapped.length === 0 && ordered.length === 0) {
-    return (
-      <div className="text-sm text-muted-foreground">
-        No scheduled tasks yet. Add start and end dates to populate the timeline.
-      </div>
-    );
-  }
-
-  // Compute column width so the chart fills the available pixels.
-  const WBS_WIDTH = 320;
+  // Compute column width so the chart fills available pixels.
   const chartWidth = Math.max(600, containerWidth - WBS_WIDTH - 2);
   const span = mapped.reduce(
     (acc, t) => {
@@ -315,30 +353,42 @@ export function GanttPro({
   );
 
   return (
-    <div ref={containerRef} className="w-full space-y-3">
-      <div className="flex items-center gap-2">
-        <div className="flex gap-1">
-          {[
-            { v: ViewMode.Day, l: "Day" },
-            { v: ViewMode.Week, l: "Week" },
-            { v: ViewMode.Month, l: "Month" },
-          ].map((o) => (
-            <Button
-              key={o.l}
-              size="sm"
-              variant={view === o.v ? "default" : "outline"}
-              onClick={() => setView(o.v)}
-            >
-              {o.l}
+    <div
+      ref={containerRef}
+      className="gantt-pro-shell w-full flex flex-col min-h-[calc(100vh-220px)]"
+    >
+      {/* Toolbar */}
+      <div className="flex items-center justify-between gap-3 px-3 py-2 border rounded-t-md bg-card">
+        <div className="flex items-center gap-3 min-w-0">
+          <h2 className="text-sm font-semibold truncate">Timeline</h2>
+          {onAddTask && (
+            <Button size="sm" variant="outline" onClick={onAddTask}>
+              <Plus className="size-3.5 mr-1" /> Add Task
             </Button>
-          ))}
+          )}
+          {hiddenCount > 0 && (
+            <span className="text-xs text-muted-foreground hidden md:inline">
+              {hiddenCount} hidden — needs start/end dates
+            </span>
+          )}
         </div>
-        {hiddenCount > 0 && (
-          <span className="text-xs text-muted-foreground">
-            {hiddenCount} task{hiddenCount === 1 ? "" : "s"} hidden — set start/end dates to display.
-          </span>
-        )}
-        <div className="ml-auto">
+        <div className="flex items-center gap-2">
+          <div className="flex gap-1">
+            {[
+              { v: ViewMode.Day, l: "Day" },
+              { v: ViewMode.Week, l: "Week" },
+              { v: ViewMode.Month, l: "Month" },
+            ].map((o) => (
+              <Button
+                key={o.l}
+                size="sm"
+                variant={view === o.v ? "default" : "outline"}
+                onClick={() => setView(o.v)}
+              >
+                {o.l}
+              </Button>
+            ))}
+          </div>
           <DependencyManager
             tasks={tasks}
             deps={deps}
@@ -350,47 +400,66 @@ export function GanttPro({
         </div>
       </div>
 
-      {mounted && (
-        <div className="w-full border rounded-md overflow-hidden bg-card flex">
-          <WbsPane
-            rows={ordered}
-            parentIds={parentIds}
-            width={WBS_WIDTH}
-            onDragEnd={handleDragEnd}
-            onClick={(id) => onTaskClick?.(id)}
-          />
-          <div className="flex-1 overflow-x-auto">
-            {mapped.length === 0 ? (
-              <div className="p-6 text-sm text-muted-foreground">
-                No bars to display — add start and end dates to your tasks.
-              </div>
-            ) : (
-              <Gantt
-                tasks={mapped}
-                viewMode={view}
-                listCellWidth=""
-                columnWidth={columnWidth}
-                rowHeight={ROW_HEIGHT}
-                headerHeight={HEADER_HEIGHT}
-                onDateChange={(t) => {
-                  if (parentIds.has(t.id)) {
-                    toast.info("Parent dates roll up from sub-tasks");
-                    return false;
-                  }
-                  dateMut.mutate(t);
-                }}
-                onProgressChange={(t) => progressMut.mutate(t)}
-                onDelete={(t) => {
-                  if (!confirm(`Delete "${t.name}"?`)) return false;
-                  deleteMut.mutate(t.id);
-                }}
-                onClick={(t) => onTaskClick?.(t.id)}
-                onDoubleClick={(t) => onTaskClick?.(t.id)}
-
-              />
-            )}
-          </div>
+      {/* Chart shell */}
+      {tasksQ.isLoading ? (
+        <div className="flex-1 border border-t-0 rounded-b-md bg-card p-6 text-sm text-muted-foreground">
+          Loading timeline…
         </div>
+      ) : ordered.length === 0 ? (
+        <div className="flex-1 border border-t-0 rounded-b-md bg-card p-6 text-sm text-muted-foreground">
+          No tasks yet. Add a task to populate the timeline.
+        </div>
+      ) : (
+        mounted && (
+          <div className="flex-1 min-h-0 flex border border-t-0 rounded-b-md bg-card overflow-hidden">
+            <WbsPane
+              rows={ordered}
+              parentIds={parentIds}
+              onDragEnd={handleDragEnd}
+              onClick={(id) => onTaskClick?.(id)}
+            />
+            <div className="flex-1 min-w-0 overflow-auto">
+              {mapped.length === 0 ? (
+                <div className="p-6 text-sm text-muted-foreground">
+                  No bars to display — add start and end dates to your tasks.
+                </div>
+              ) : (
+                <Gantt
+                  tasks={mapped}
+                  viewMode={view}
+                  listCellWidth=""
+                  columnWidth={columnWidth}
+                  rowHeight={ROW_HEIGHT}
+                  headerHeight={HEADER_HEIGHT}
+                  barBackgroundColor={themeColors.primary}
+                  barBackgroundSelectedColor={themeColors.primary}
+                  barProgressColor={themeColors.primaryFg}
+                  barProgressSelectedColor={themeColors.primaryFg}
+                  projectBackgroundColor={themeColors.muted}
+                  projectBackgroundSelectedColor={themeColors.muted}
+                  projectProgressColor={themeColors.mutedFg}
+                  projectProgressSelectedColor={themeColors.mutedFg}
+                  arrowColor={themeColors.primary}
+                  todayColor="color-mix(in oklab, var(--primary) 18%, transparent)"
+                  onDateChange={(t) => {
+                    if (parentIds.has(t.id)) {
+                      toast.info("Parent dates roll up from sub-tasks");
+                      return false;
+                    }
+                    dateMut.mutate(t);
+                  }}
+                  onProgressChange={(t) => progressMut.mutate(t)}
+                  onDelete={(t) => {
+                    if (!confirm(`Delete "${t.name}"?`)) return false;
+                    deleteMut.mutate(t.id);
+                  }}
+                  onClick={(t) => onTaskClick?.(t.id)}
+                  onDoubleClick={(t) => onTaskClick?.(t.id)}
+                />
+              )}
+            </div>
+          </div>
+        )
       )}
     </div>
   );
@@ -399,13 +468,11 @@ export function GanttPro({
 function WbsPane({
   rows,
   parentIds,
-  width,
   onDragEnd,
   onClick,
 }: {
   rows: TaskRow[];
   parentIds: Set<string>;
-  width: number;
   onDragEnd: (e: DragEndEvent) => void;
   onClick: (id: string) => void;
 }) {
@@ -415,27 +482,34 @@ function WbsPane({
 
   return (
     <div
-      className="shrink-0 border-r bg-muted/30"
-      style={{ width }}
+      className="shrink-0 border-r-2 border-border bg-muted/30 flex flex-col"
+      style={{ width: WBS_WIDTH }}
     >
+      {/* Header */}
       <div
-        className="flex items-center px-3 text-xs font-medium uppercase tracking-wide text-muted-foreground border-b"
+        className={`grid ${ROW_GRID} items-center px-2 gap-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground border-b bg-muted/40`}
         style={{ height: HEADER_HEIGHT }}
       >
-        Task
+        <span />
+        <span>Task</span>
+        <span className="text-right">Start</span>
+        <span className="text-right">End</span>
       </div>
-      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-        <SortableContext items={rows.map((r) => r.id)} strategy={verticalListSortingStrategy}>
-          {rows.map((r) => (
-            <WbsRow
-              key={r.id}
-              row={r}
-              isParent={parentIds.has(r.id)}
-              onClick={() => onClick(r.id)}
-            />
-          ))}
-        </SortableContext>
-      </DndContext>
+      {/* Rows */}
+      <div className="flex-1 overflow-auto">
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+          <SortableContext items={rows.map((r) => r.id)} strategy={verticalListSortingStrategy}>
+            {rows.map((r) => (
+              <WbsRow
+                key={r.id}
+                row={r}
+                isParent={parentIds.has(r.id)}
+                onClick={() => onClick(r.id)}
+              />
+            ))}
+          </SortableContext>
+        </DndContext>
+      </div>
     </div>
   );
 }
@@ -457,16 +531,17 @@ function WbsRow({
     height: ROW_HEIGHT,
     opacity: isDragging ? 0.5 : 1,
   };
+  const isChild = !!row.parent_task_id;
   return (
     <div
       ref={setNodeRef}
       style={style}
-      className="flex items-center gap-2 px-2 border-b text-sm hover:bg-accent/40 cursor-pointer"
+      className={`grid ${ROW_GRID} items-center px-2 gap-2 border-b text-sm hover:bg-accent/40 cursor-pointer`}
       onClick={onClick}
     >
       <button
         type="button"
-        className="p-1 text-muted-foreground hover:text-foreground cursor-grab touch-none"
+        className="p-1 text-muted-foreground hover:text-foreground cursor-grab touch-none justify-self-center"
         {...attributes}
         {...listeners}
         onClick={(e) => e.stopPropagation()}
@@ -477,10 +552,20 @@ function WbsRow({
       <span
         className={
           "truncate " +
-          (isParent ? "font-semibold" : row.parent_task_id ? "pl-4 text-muted-foreground" : "")
+          (isParent
+            ? "font-semibold text-foreground"
+            : isChild
+              ? "pl-6 text-muted-foreground"
+              : "text-foreground")
         }
       >
         {row.title}
+      </span>
+      <span className="text-right text-xs tabular-nums text-muted-foreground">
+        {fmtDate(row.start_date)}
+      </span>
+      <span className="text-right text-xs tabular-nums text-muted-foreground">
+        {fmtDate(row.end_date)}
       </span>
     </div>
   );

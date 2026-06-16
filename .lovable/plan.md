@@ -1,42 +1,62 @@
-# Timeline (Pro) UX/UI Polish
+# Timeline (Pro) — Layout & WBS Polish
 
-## 1. Full-width layout (Pro tab only)
+Four targeted changes, all in `src/components/gantt/GanttPro.tsx` plus a small CSS override block in `src/styles.css`. No data/business logic changes.
 
-`src/routes/_app.projects.$id.tsx` wraps the whole page in `max-w-7xl mx-auto px-6 py-10`, which caps the Gantt at ~1280px on ultra-wide screens. Other tabs (Kanban, Risks, Costs) actually benefit from that constraint, so we won't remove it globally.
+## 1. Fill-viewport height
 
-Approach:
-- Keep the page wrapper as-is for header + other tabs.
-- Make the `gantt-pro` `TabsContent` break out of the wrapper: render it inside a full-bleed container (`w-screen relative left-1/2 right-1/2 -mx-[50vw]` pattern, or move the wrapper to apply only to non-pro tabs).
-- Inside `GanttPro.tsx`, set the chart container to `w-full` and let `gantt-task-react` size to it. Recompute `columnWidth` based on available width so bars expand.
+- Wrap the chart shell in a flex column that owns a real height: `flex flex-col min-h-[calc(100vh-220px)]` (the `220px` accounts for app header + project tabs + page padding).
+- The inner row (WBS + Gantt) becomes `flex-1 min-h-0 flex`, and both panes get `h-full overflow-auto` so they stretch and scroll independently — no more empty band below the chart.
+- In `_app.projects.$id.tsx` the full-bleed wrapper stays, but its inner div switches to `flex flex-col` so `GanttPro` can stretch.
 
-## 2. Click-to-edit a task bar
+## 2. WBS pane: columns + indent + splitter
 
-`GanttPro` currently has `onDoubleClick` that just toasts the title. The Kanban already opens `TaskDetailDialog` via `setSelectedTaskId` on the parent route.
+Restructure `WbsPane` / `WbsRow` into a 3-column grid:
 
-Approach:
-- Lift task-selection state to the parent route, OR pass an `onTaskClick(id)` callback into `GanttPro`.
-- Wire `gantt-task-react`'s `onDoubleClick` (and `onClick`/`onSelect`) to call `onTaskClick(task.id)`.
-- The existing `TaskDetailDialog` in `_app.projects.$id.tsx` then opens with the clicked task — same modal the Kanban uses, no duplication.
-- Skip opening the modal for parent rows (already disabled for date drag) — or allow it but keep the date fields locked via the existing `lockDates` logic.
+```text
+| ▦  Task name              | Start       | End         |
+|----|--------------------- |-------------|-------------|
+| ▦  ▸ Phase 1 (parent)    | 01 Jul      | 30 Jul      |
+| ▦      Design mock (pl-6)| 01 Jul      | 10 Jul      |
+```
 
-## 3. Vertical drag-to-reorder in the left WBS pane
+- Bump `WBS_WIDTH` to `~420px` to fit three columns comfortably.
+- Header row: same 3-column grid with uppercase labels.
+- Row template: `grid grid-cols-[24px_1fr_92px_92px]` — drag handle, name, start, end.
+- Indent children with `pl-6` (already partially there) and keep parent rows `font-semibold`.
+- Format dates compactly (`d MMM`) using existing date utils / `Intl.DateTimeFormat`.
+- Splitter: add `border-r-2 border-border` on the WBS container and a matching `shadow-[inset_1px_0_0_hsl(var(--border))]` on the chart side so the seam is crisp at any zoom.
 
-`gantt-task-react` does NOT expose a built-in row-reorder API. To deliver this without forking the library:
-- Render our own compact WBS list to the left of the Gantt (a thin `dnd-kit` sortable list mirroring the task order shown in the chart), and let `gantt-task-react` keep its own list cell hidden (`listCellWidth=""`).
-- On drop, recompute `sort_order` for the affected sibling group (respecting `parent_task_id`: a child can only be reordered among its siblings; top-level tasks reorder among other top-level tasks) and `UPDATE tasks SET sort_order = ...` in a single batched call.
-- Invalidate `["gantt-pro-tasks", projectId]` so the chart re-renders in the new order.
-- Use the existing `sort_order` column (already ordered by it in the query).
+## 3. Dedicated toolbar
 
-Trade-off: we lose the library's built-in left table, but gain real drag-to-reorder and a cleaner visual. If you'd rather keep the library's left table and skip reorder, say so and I'll drop step 3.
+Replace the current loose row above the chart with a full-width toolbar bar:
 
-## Files to touch
+```text
+[ Timeline ▾ ]  (left: title + optional "Add task" button)        [ Day | Week | Month ]  [ Links ]
+```
 
-- `src/routes/_app.projects.$id.tsx` — full-bleed wrapper for `gantt-pro` tab, pass `onTaskClick` to `GanttPro`, reuse existing `TaskDetailDialog`.
-- `src/components/gantt/GanttPro.tsx` — `w-full` container, dynamic `columnWidth`, hide library list cell, add `dnd-kit` sortable WBS pane, wire click → `onTaskClick`, add reorder mutation.
-- (deps) `bun add @dnd-kit/core @dnd-kit/sortable @dnd-kit/utilities` if not already present.
+- Container: `flex items-center justify-between gap-3 px-3 py-2 border rounded-t-md bg-card`.
+- Left cluster: small heading "Timeline" + `Add Task` button (opens existing `TaskFormDialog` via a new `onAddTask` callback wired from the route — already used by other tabs).
+- Right cluster: zoom toggle group + Links popover (existing `DependencyManager`).
+- The hidden-task hint moves under the toolbar as a subtle muted line so it stops nudging the zoom controls around.
+- The Gantt shell directly under the toolbar uses `rounded-b-md border border-t-0` so toolbar + chart read as one card.
+
+## 4. Theme sync for bars
+
+`gantt-task-react` only exposes per-task color props, not CSS vars, so:
+
+- Pass `barBackgroundColor` / `barProgressColor` / `barBackgroundSelectedColor` / `barProgressSelectedColor` on each mapped task — parents get `--muted-foreground`-ish slate, leaf tasks get `--primary`, progress fill gets `--primary` darker / `--accent`.
+- Resolve the actual color values at runtime from CSS vars via a tiny `getComputedStyle(document.documentElement).getPropertyValue('--primary')` helper so dark mode still works.
+- In `src/styles.css`, add a scoped override block targeting `.gantt-pro-shell` for: header background (`bg-muted/40`), grid lines (`border-border`), and bar label text color (`fill-primary-foreground` / white on dark bars). Use class-scoped selectors so we don't touch the Legacy Gantt.
+- Today-line and arrow stroke also switch to `--primary` for consistency.
+
+## Files touched
+
+- `src/components/gantt/GanttPro.tsx` — flex shell, toolbar, 3-column WBS grid, themed bar props, `onAddTask` prop.
+- `src/routes/_app.projects.$id.tsx` — wrap pro tab in `flex flex-col` full-bleed container, pass `onAddTask` that opens the existing task dialog.
+- `src/styles.css` — `.gantt-pro-shell` scoped overrides for header, grid, bar text, today line.
 
 ## Out of scope
 
-- No DB schema changes (`sort_order` already exists).
-- No changes to Legacy Timeline, Kanban, or other tabs.
-- No changes to parent-date roll-up logic.
+- No changes to reorder logic, dependency logic, date roll-up, or DB schema.
+- Legacy Timeline, Kanban, Risks, Costs untouched.
+- No new dependencies.
