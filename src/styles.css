@@ -189,21 +189,27 @@
 }
 
 /* Timeline (Pro) — scoped overrides for gantt-task-react */
-.gantt-pro-shell ._3T42x,
-.gantt-pro-shell ._34SS0,
-.gantt-pro-shell ._2eZzQ {
-  background-color: color-mix(in oklab, var(--muted) 50%, transparent);
+.gantt-pro-shell .gantt-container,
+.gantt-pro-shell ._wrapper,
+.gantt-pro-shell > div > div:last-child > div {
+  background-color: transparent;
 }
+/* Bar labels inside SVG: keep readable on filled bars */
 .gantt-pro-shell svg text {
   fill: var(--foreground);
+  font-family: inherit;
 }
-.gantt-pro-shell ._WuQ0f,
-.gantt-pro-shell ._3zRJQ {
-  /* bar label text — keep readable on dark bars */
+/* Header & grid: subtle, theme-aware */
+.gantt-pro-shell svg g[class*="calendarHeader"] rect,
+.gantt-pro-shell svg rect[class*="calendar"] {
+  fill: color-mix(in oklab, var(--muted) 60%, transparent);
+}
+.gantt-pro-shell svg line {
+  stroke: var(--border);
+}
+/* Bar text override — text rendered over a filled task bar */
+.gantt-pro-shell svg g[class*="barLabel"] text,
+.gantt-pro-shell svg text[class*="barLabel"] {
   fill: var(--primary-foreground);
   font-weight: 500;
-}
-.gantt-pro-shell ._2dZTy {
-  /* grid lines */
-  stroke: var(--border);
 }
