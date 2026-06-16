@@ -325,9 +325,44 @@ export function CostSheet({ projectId }: { projectId: string }) {
     onSettled: () => qc.invalidateQueries({ queryKey: key }),
   });
 
+  const updateLaborEstimate = useMutation({
+    mutationFn: async (estimate: number) => {
+      const { error } = await supabase
+        .from("project_labor_budget")
+        .upsert(
+          { project_id: projectId, estimate_cost: estimate },
+          { onConflict: "project_id" },
+        );
+      if (error) throw error;
+    },
+    onMutate: async (estimate) => {
+      await qc.cancelQueries({ queryKey: laborBudgetKey });
+      const prev = qc.getQueryData<number>(laborBudgetKey);
+      qc.setQueryData<number>(laborBudgetKey, estimate);
+      return { prev };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prev !== undefined) qc.setQueryData(laborBudgetKey, ctx.prev);
+      toast.error(e?.message ?? "Failed to update labor budget");
+    },
+    onSettled: () => qc.invalidateQueries({ queryKey: laborBudgetKey }),
+  });
+
+  // Grand totals across all parents (incl. virtual labor row)
+  const grandEstimate = parents.reduce((s, p) => {
+    if (p.id === VIRTUAL_LABOR_ID) return s + (Number(p.estimate_cost) || 0);
+    return s + (Number(p.estimate_cost) || 0);
+  }, 0);
+  const grandActual = parents.reduce((s, p) => {
+    if (p.id === VIRTUAL_LABOR_ID) return s + (Number(p.actual_cost) || 0);
+    const kids = childrenByParent[p.id] ?? [];
+    return s + kids.reduce((cs, c) => cs + (Number(c.actual_cost) || 0), 0);
+  }, 0);
+  const grandVariance = grandEstimate - grandActual;
+
   return (
     <div className="space-y-4">
-      <LaborTotalCard projectId={projectId} />
+
 
       <div className="flex items-center justify-between">
         <div>
