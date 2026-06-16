@@ -226,7 +226,8 @@ function ProjectDetail() {
         <Tabs defaultValue="kanban">
           <TabsList>
             <TabsTrigger value="kanban">Kanban</TabsTrigger>
-            <TabsTrigger value="gantt">Timeline</TabsTrigger>
+            <TabsTrigger value="gantt">Timeline (Legacy)</TabsTrigger>
+            <TabsTrigger value="gantt-pro">Timeline (Pro)</TabsTrigger>
             <TabsTrigger value="costs">Cost Sheet</TabsTrigger>
             <TabsTrigger value="risks">Risks</TabsTrigger>
             <TabsTrigger value="issues">Issues &amp; Defects</TabsTrigger>
@@ -240,6 +241,9 @@ function ProjectDetail() {
           </TabsContent>
           <TabsContent value="gantt" className="mt-4">
             <GanttBoard projectId={id} />
+          </TabsContent>
+          <TabsContent value="gantt-pro" className="mt-4">
+            <GanttPro projectId={id} />
           </TabsContent>
           <TabsContent value="costs" className="mt-4">
             <CostSheet projectId={id} />
