@@ -108,16 +108,64 @@ export function CostSheet({ projectId }: { projectId: string }) {
     },
   });
 
+  // Live labor actuals rolled up from task_resources
+  const laborKey = ["project-labor-total", projectId] as const;
+  const { data: laborActual = 0 } = useQuery<number>({
+    queryKey: laborKey,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("task_resources")
+        .select("total_cost, tasks!inner(project_id)")
+        .eq("tasks.project_id", projectId);
+      if (error) throw error;
+      return (data ?? []).reduce(
+        (s: number, r: any) => s + (Number(r.total_cost) || 0),
+        0,
+      );
+    },
+  });
+
+  // Persisted estimate for the auto-labor row
+  const laborBudgetKey = ["project-labor-budget", projectId] as const;
+  const { data: laborEstimate = 0 } = useQuery<number>({
+    queryKey: laborBudgetKey,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("project_labor_budget")
+        .select("estimate_cost")
+        .eq("project_id", projectId)
+        .maybeSingle();
+      if (error) throw error;
+      return Number(data?.estimate_cost) || 0;
+    },
+  });
+
+  const virtualLaborRow: CostRow = useMemo(
+    () => ({
+      id: VIRTUAL_LABOR_ID,
+      project_id: projectId,
+      parent_id: null,
+      category: "Labor",
+      item_description: "Auto-Calculated Labor (From Tasks)",
+      estimate_cost: laborEstimate,
+      actual_cost: laborActual,
+      is_unplanned: false,
+      remarks: "Auto-rolled up from Resource allocations on tasks.",
+      created_at: null,
+    }),
+    [projectId, laborEstimate, laborActual],
+  );
+
   const { parents, childrenByParent } = useMemo(() => {
-    const parents = rows.filter((r) => !r.parent_id);
+    const realParents = rows.filter((r) => !r.parent_id);
     const childrenByParent: Record<string, CostRow[]> = {};
     for (const r of rows) {
       if (r.parent_id) {
         (childrenByParent[r.parent_id] ??= []).push(r);
       }
     }
-    return { parents, childrenByParent };
-  }, [rows]);
+    return { parents: [virtualLaborRow, ...realParents], childrenByParent };
+  }, [rows, virtualLaborRow]);
 
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [addParentOpen, setAddParentOpen] = useState(false);
