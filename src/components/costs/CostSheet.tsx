@@ -407,35 +407,49 @@ export function CostSheet({ projectId }: { projectId: string }) {
               </TableRow>
             )}
             {parents.map((p) => {
+              const isVirtual = p.id === VIRTUAL_LABOR_ID;
               const kids = childrenByParent[p.id] ?? [];
-              const aggActual = kids.reduce(
-                (s, c) => s + (Number(c.actual_cost) || 0),
-                0,
-              );
+              const aggActual = isVirtual
+                ? Number(p.actual_cost) || 0
+                : kids.reduce((s, c) => s + (Number(c.actual_cost) || 0), 0);
               const estimate = Number(p.estimate_cost) || 0;
               const variance = estimate - aggActual;
               const open = isOpen(p.id) && kids.length > 0;
 
               return (
                 <Fragment key={p.id}>
-                  <TableRow className="bg-muted/40 hover:bg-muted/60 font-medium">
+                  <TableRow
+                    className={cn(
+                      "font-medium",
+                      isVirtual
+                        ? "bg-primary/5 hover:bg-primary/10"
+                        : "bg-muted/40 hover:bg-muted/60",
+                    )}
+                  >
                     <TableCell>
                       <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => kids.length && toggle(p.id)}
-                          className={cn(
-                            "inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground",
-                            !kids.length && "opacity-30 cursor-default",
-                          )}
-                          aria-label={open ? "Collapse" : "Expand"}
-                        >
-                          {open ? (
-                            <ChevronDown className="size-4" />
-                          ) : (
-                            <ChevronRight className="size-4" />
-                          )}
-                        </button>
+                        {isVirtual ? (
+                          <Lock
+                            className="size-3.5 text-muted-foreground"
+                            aria-label="Locked"
+                          />
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => kids.length && toggle(p.id)}
+                            className={cn(
+                              "inline-flex size-5 items-center justify-center rounded text-muted-foreground hover:text-foreground",
+                              !kids.length && "opacity-30 cursor-default",
+                            )}
+                            aria-label={open ? "Collapse" : "Expand"}
+                          >
+                            {open ? (
+                              <ChevronDown className="size-4" />
+                            ) : (
+                              <ChevronRight className="size-4" />
+                            )}
+                          </button>
+                        )}
                         <span>{p.item_description}</span>
                       </div>
                     </TableCell>
@@ -443,10 +457,35 @@ export function CostSheet({ projectId }: { projectId: string }) {
                       <Badge variant="secondary">{p.category}</Badge>
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {currency(estimate)}
+                      {isVirtual ? (
+                        <Input
+                          type="number"
+                          min="0"
+                          step="1"
+                          defaultValue={estimate}
+                          key={estimate}
+                          className="h-7 w-28 ml-auto text-right tabular-nums"
+                          onBlur={(e) => {
+                            const v = Number(e.target.value);
+                            if (!isFinite(v) || v < 0) return;
+                            if (v === estimate) return;
+                            updateLaborEstimate.mutate(v);
+                          }}
+                          title="Budget for auto-calculated labor"
+                        />
+                      ) : (
+                        currency(estimate)
+                      )}
                     </TableCell>
                     <TableCell className="text-right tabular-nums">
-                      {currency(aggActual)}
+                      <div className="flex items-center justify-end gap-1">
+                        {isVirtual && (
+                          <span className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                            from tasks
+                          </span>
+                        )}
+                        <span>{currency(aggActual)}</span>
+                      </div>
                     </TableCell>
                     <TableCell
                       className={cn(
@@ -462,37 +501,44 @@ export function CostSheet({ projectId }: { projectId: string }) {
                       {p.remarks ?? "—"}
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-0.5">
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-7"
-                          onClick={() => setAddChildFor(p)}
-                          title="Add sub-item"
-                        >
-                          <Plus className="size-3.5" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-7"
-                          onClick={() => setEditRow(p)}
-                          title="Edit"
-                        >
-                          <Pencil className="size-3.5" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="size-7 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => setDeleteRow(p)}
-                          title="Delete"
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      </div>
+                      {isVirtual ? (
+                        <span className="text-[11px] text-muted-foreground italic pr-2">
+                          Edit via Tasks
+                        </span>
+                      ) : (
+                        <div className="flex items-center justify-end gap-0.5">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-7"
+                            onClick={() => setAddChildFor(p)}
+                            title="Add sub-item"
+                          >
+                            <Plus className="size-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-7"
+                            onClick={() => setEditRow(p)}
+                            title="Edit"
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="size-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => setDeleteRow(p)}
+                            title="Delete"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
+
 
                   {open &&
                     kids.map((c) => {
