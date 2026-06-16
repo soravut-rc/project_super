@@ -698,6 +698,14 @@ export function CostSheet({ projectId }: { projectId: string }) {
       />
       <EditCostDialog
         row={editRow}
+        actualSum={
+          editRow && !editRow.parent_id
+            ? (childrenByParent[editRow.id] ?? []).reduce(
+                (s, c) => s + (Number(c.actual_cost) || 0),
+                0,
+              )
+            : 0
+        }
         onOpenChange={(o) => !o && setEditRow(null)}
         onSubmit={(patch) => {
           if (editRow) updateRow.mutate({ id: editRow.id, patch });
@@ -848,6 +856,15 @@ function AddParentDialog({
                 </FormItem>
               )}
             />
+            <FormItem>
+              <FormLabel>Actual cost</FormLabel>
+              <FormControl>
+                <Input type="text" value={currency(0)} disabled readOnly />
+              </FormControl>
+              <p className="text-[11px] text-muted-foreground">
+                Auto-calculated from child items as they are added.
+              </p>
+            </FormItem>
             <DialogFooter>
               <Button
                 type="button"
@@ -1018,10 +1035,12 @@ const editChildSchema = z.object({
 
 function EditCostDialog({
   row,
+  actualSum = 0,
   onOpenChange,
   onSubmit,
 }: {
   row: CostRow | null;
+  actualSum?: number;
   onOpenChange: (o: boolean) => void;
   onSubmit: (patch: Partial<CostRow>) => void;
 }) {
@@ -1131,6 +1150,15 @@ function EditCostDialog({
                       </FormItem>
                     )}
                   />
+                  <FormItem>
+                    <FormLabel>Actual cost</FormLabel>
+                    <FormControl>
+                      <Input type="text" value={currency(actualSum)} disabled readOnly />
+                    </FormControl>
+                    <p className="text-[11px] text-muted-foreground">
+                      Auto-calculated from child items.
+                    </p>
+                  </FormItem>
                 </>
               ) : (
                 <>

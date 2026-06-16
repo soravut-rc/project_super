@@ -53,6 +53,7 @@ import {
 } from "@/components/ui/popover";
 import { Calendar } from "@/components/ui/calendar";
 import { Slider } from "@/components/ui/slider";
+import { TaskStatusBadge, ALL_TASK_STATUSES, type TaskStatus } from "@/lib/status";
 
 export const Route = createFileRoute("/_app/projects/$id")({
   head: () => ({ meta: [{ title: "Project — Atelier PM" }] }),
@@ -700,6 +701,50 @@ function TaskDetailDialog({
     },
   });
 
+  const updateStatus = useMutation({
+    mutationFn: async (v: {
+      taskId: string;
+      status: TaskStatus;
+      progress?: number;
+      actual_end_date?: string | null;
+    }) => {
+      const patch: Record<string, any> = { status: v.status };
+      if (v.progress !== undefined) patch.progress = v.progress;
+      if (v.actual_end_date !== undefined) patch.actual_end_date = v.actual_end_date;
+      const { error } = await supabase.from("tasks").update(patch as any).eq("id", v.taskId);
+      if (error) throw error;
+    },
+    onMutate: async (v) => {
+      await Promise.all([
+        qc.cancelQueries({ queryKey: tasksKey }),
+        qc.cancelQueries({ queryKey: ganttKey }),
+      ]);
+      const prevTasks = qc.getQueryData<KanbanTask[]>(tasksKey);
+      const prevGantt = qc.getQueryData<any[]>(ganttKey);
+      const patch = (t: any) =>
+        t.id === v.taskId
+          ? {
+              ...t,
+              status: v.status,
+              ...(v.progress !== undefined ? { progress: v.progress } : {}),
+              ...(v.actual_end_date !== undefined ? { actual_end_date: v.actual_end_date } : {}),
+            }
+          : t;
+      qc.setQueryData<KanbanTask[]>(tasksKey, (prev) => (prev ?? []).map(patch));
+      qc.setQueryData<any[]>(ganttKey, (prev) => (prev ?? []).map(patch));
+      return { prevTasks, prevGantt };
+    },
+    onError: (e: any, _v, ctx) => {
+      if (ctx?.prevTasks) qc.setQueryData(tasksKey, ctx.prevTasks);
+      if (ctx?.prevGantt) qc.setQueryData(ganttKey, ctx.prevGantt);
+      toast.error(e?.message ?? "Could not update status");
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: tasksKey });
+      qc.invalidateQueries({ queryKey: ganttKey });
+    },
+  });
+
   const deleteTask = useMutation({
     mutationFn: async (taskId: string) => {
       const { error } = await supabase.from("tasks").delete().eq("id", taskId);
@@ -740,6 +785,39 @@ function TaskDetailDialog({
                   </Button>
                 </div>
               </DialogHeader>
+              <div className="pt-2">
+                <div className="text-xs text-muted-foreground mb-1.5">Status</div>
+                <Select
+                  value={task.status as string}
+                  onValueChange={(v) => {
+                    const next = v as TaskStatus;
+                    const today = new Date().toISOString().slice(0, 10);
+                    if (next === "completed") {
+                      updateStatus.mutate({
+                        taskId: task.id,
+                        status: next,
+                        progress: 100,
+                        actual_end_date: (task as any).actual_end_date ?? today,
+                      });
+                    } else {
+                      updateStatus.mutate({ taskId: task.id, status: next });
+                    }
+                  }}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue>
+                      <TaskStatusBadge status={task.status as TaskStatus} />
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {ALL_TASK_STATUSES.map((s) => (
+                      <SelectItem key={s} value={s}>
+                        <TaskStatusBadge status={s} />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
               <div className="grid grid-cols-3 gap-3 pt-2">
                 <TaskDatePicker
                   label="Start date"
