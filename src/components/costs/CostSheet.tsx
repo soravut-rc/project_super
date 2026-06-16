@@ -609,6 +609,30 @@ export function CostSheet({ projectId }: { projectId: string }) {
               );
             })}
           </TableBody>
+          {!isLoading && parents.length > 0 && (
+            <TableFooter>
+              <TableRow className="bg-muted/60 font-semibold border-t-2">
+                <TableCell colSpan={2}>Grand Total</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {currency(grandEstimate)}
+                </TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {currency(grandActual)}
+                </TableCell>
+                <TableCell
+                  className={cn(
+                    "text-right tabular-nums",
+                    grandVariance < 0
+                      ? "text-destructive"
+                      : "text-success",
+                  )}
+                >
+                  {currency(grandVariance)}
+                </TableCell>
+                <TableCell colSpan={2} />
+              </TableRow>
+            </TableFooter>
+          )}
         </Table>
       </div>
 
