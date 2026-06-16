@@ -711,7 +711,7 @@ function TaskDetailDialog({
       const patch: Record<string, any> = { status: v.status };
       if (v.progress !== undefined) patch.progress = v.progress;
       if (v.actual_end_date !== undefined) patch.actual_end_date = v.actual_end_date;
-      const { error } = await supabase.from("tasks").update(patch).eq("id", v.taskId);
+      const { error } = await supabase.from("tasks").update(patch as any).eq("id", v.taskId);
       if (error) throw error;
     },
     onMutate: async (v) => {
