@@ -22,8 +22,7 @@ type TaskResource = {
   resource: ProjectResource | null;
 };
 
-const currency = (n: number) =>
-  n.toLocaleString(undefined, { style: "currency", currency: "USD" });
+import { formatCurrency as currency } from "@/lib/format";
 
 export function TaskResourceSection({
   taskId,
