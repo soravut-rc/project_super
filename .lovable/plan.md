@@ -1,62 +1,51 @@
-# Timeline (Pro) — Layout & WBS Polish
 
-Four targeted changes, all in `src/components/gantt/GanttPro.tsx` plus a small CSS override block in `src/styles.css`. No data/business logic changes.
+## Resource Management & Cost Integration
 
-## 1. Fill-viewport height
+### PART 1 — Resources Tab (`src/components/resources/ResourcePool.tsx` + tab wiring)
 
-- Wrap the chart shell in a flex column that owns a real height: `flex flex-col min-h-[calc(100vh-220px)]` (the `220px` accounts for app header + project tabs + page padding).
-- The inner row (WBS + Gantt) becomes `flex-1 min-h-0 flex`, and both panes get `h-full overflow-auto` so they stretch and scroll independently — no more empty band below the chart.
-- In `_app.projects.$id.tsx` the full-bleed wrapper stays, but its inner div switches to `flex flex-col` so `GanttPro` can stretch.
+New tab "Resources" in `src/routes/_app.projects.$id.tsx` (alongside Kanban/Timeline/Costs).
 
-## 2. WBS pane: columns + indent + splitter
+`ResourcePool({ projectId })`:
+- Query `project_resources` for the project (key `["project-resources", projectId]`).
+- Aggregate query: sum `allocated_mandays` from `task_resources` joined to project's tasks (key `["project-mandays", projectId]`) via `.select("allocated_mandays, tasks!inner(project_id)")`.
+- Two summary cards at the top:
+  - **Total Team Members** — `resources.length`
+  - **Total Project Man-days** — sum across all task allocations
+- Table with columns: Name | Role | Rate/Day | Actions (edit, delete).
+- "Add Member" dialog with fields: Name (text), Role (Select: Project Manager / Lead Engineer / Engineer / Worker), Rate per Day (number, currency hint).
+- Edit dialog reuses same form. Delete with confirm (cascade removes task_resources via FK).
+- All mutations optimistic + invalidate `["project-resources", projectId]` and `["task-resources", *]`.
 
-Restructure `WbsPane` / `WbsRow` into a 3-column grid:
+### PART 2 — Task Assignment inside Task Modal
 
-```text
-| ▦  Task name              | Start       | End         |
-|----|--------------------- |-------------|-------------|
-| ▦  ▸ Phase 1 (parent)    | 01 Jul      | 30 Jul      |
-| ▦      Design mock (pl-6)| 01 Jul      | 10 Jul      |
-```
+The existing `TaskDetailDialog` lives in `src/routes/_app.projects.$id.tsx`. Add a new section "Assigned Resources & Man-days" near the bottom.
 
-- Bump `WBS_WIDTH` to `~420px` to fit three columns comfortably.
-- Header row: same 3-column grid with uppercase labels.
-- Row template: `grid grid-cols-[24px_1fr_92px_92px]` — drag handle, name, start, end.
-- Indent children with `pl-6` (already partially there) and keep parent rows `font-semibold`.
-- Format dates compactly (`d MMM`) using existing date utils / `Intl.DateTimeFormat`.
-- Splitter: add `border-r-2 border-border` on the WBS container and a matching `shadow-[inset_1px_0_0_hsl(var(--border))]` on the chart side so the seam is crisp at any zoom.
+New component `src/components/resources/TaskResourceSection.tsx` (`{ taskId, projectId }`):
+- Queries:
+  - `project_resources` for the project (cached, shared key).
+  - `task_resources` for this task with embedded resource: `.select("id, allocated_mandays, total_cost, resource:project_resources(id, name, role, rate_per_day)").eq("task_id", taskId)`.
+- Assign row: Resource Select (filters out already-assigned) + Man-days numeric input + "Assign" button.
+  - On Assign → insert into `task_resources` with `allocated_mandays` and `total_cost = mandays * rate_per_day` (computed client-side; column is plain numeric, not generated).
+- List rows: Name · Role · `<input type="number">` for man-days (inline edit on blur → update mandays & total_cost) · computed cost · Trash icon.
+- Footer: "Total Labor Cost for this task: $X".
+- Mutations invalidate `["task-resources", taskId]`, `["project-mandays", projectId]`, and `["project-labor-total", projectId]`.
 
-## 3. Dedicated toolbar
+### PART 3 — Cost Sheet Labor Integration
 
-Replace the current loose row above the chart with a full-width toolbar bar:
+Extend `src/components/costs/CostSheet.tsx`:
+- New query `["project-labor-total", projectId]`: sum `total_cost` from `task_resources` joined `tasks!inner(project_id eq projectId)`.
+- Add a prominent **"Total Labor Cost (from Resource Allocations)"** summary card above the cost table, showing the rolled-up figure with a hint "Auto-computed from Resources tab — not editable here. Add a Labor category row below to track against budget."
+- Non-invasive: do NOT auto-insert rows into `project_costs` (avoids duplication / sync drift). The card makes the labor reality visible next to the planned cost categories.
 
-```text
-[ Timeline ▾ ]  (left: title + optional "Add task" button)        [ Day | Week | Month ]  [ Links ]
-```
+### Files
 
-- Container: `flex items-center justify-between gap-3 px-3 py-2 border rounded-t-md bg-card`.
-- Left cluster: small heading "Timeline" + `Add Task` button (opens existing `TaskFormDialog` via a new `onAddTask` callback wired from the route — already used by other tabs).
-- Right cluster: zoom toggle group + Links popover (existing `DependencyManager`).
-- The hidden-task hint moves under the toolbar as a subtle muted line so it stops nudging the zoom controls around.
-- The Gantt shell directly under the toolbar uses `rounded-b-md border border-t-0` so toolbar + chart read as one card.
+**Create**
+- `src/components/resources/ResourcePool.tsx`
+- `src/components/resources/TaskResourceSection.tsx`
 
-## 4. Theme sync for bars
+**Modify**
+- `src/routes/_app.projects.$id.tsx` — add "Resources" `TabsTrigger`/`TabsContent`; mount `<TaskResourceSection>` inside `TaskDetailDialog` body.
+- `src/components/costs/CostSheet.tsx` — add labor-total summary card.
 
-`gantt-task-react` only exposes per-task color props, not CSS vars, so:
-
-- Pass `barBackgroundColor` / `barProgressColor` / `barBackgroundSelectedColor` / `barProgressSelectedColor` on each mapped task — parents get `--muted-foreground`-ish slate, leaf tasks get `--primary`, progress fill gets `--primary` darker / `--accent`.
-- Resolve the actual color values at runtime from CSS vars via a tiny `getComputedStyle(document.documentElement).getPropertyValue('--primary')` helper so dark mode still works.
-- In `src/styles.css`, add a scoped override block targeting `.gantt-pro-shell` for: header background (`bg-muted/40`), grid lines (`border-border`), and bar label text color (`fill-primary-foreground` / white on dark bars). Use class-scoped selectors so we don't touch the Legacy Gantt.
-- Today-line and arrow stroke also switch to `--primary` for consistency.
-
-## Files touched
-
-- `src/components/gantt/GanttPro.tsx` — flex shell, toolbar, 3-column WBS grid, themed bar props, `onAddTask` prop.
-- `src/routes/_app.projects.$id.tsx` — wrap pro tab in `flex flex-col` full-bleed container, pass `onAddTask` that opens the existing task dialog.
-- `src/styles.css` — `.gantt-pro-shell` scoped overrides for header, grid, bar text, today line.
-
-## Out of scope
-
-- No changes to reorder logic, dependency logic, date roll-up, or DB schema.
-- Legacy Timeline, Kanban, Risks, Costs untouched.
-- No new dependencies.
+### Out of scope
+No schema changes (tables already exist). No edits to Kanban/Gantt/Timeline beyond opening existing modal. No automatic mirror rows in `project_costs`.
