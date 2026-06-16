@@ -1,10 +1,12 @@
 import { Fragment, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useServerFn } from "@tanstack/react-start";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, CloudDownload, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { syncBudgetFromCrm } from "@/lib/crm-sync.functions";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -173,6 +175,19 @@ export function CostSheet({ projectId }: { projectId: string }) {
   const [addChildFor, setAddChildFor] = useState<CostRow | null>(null);
   const [editRow, setEditRow] = useState<CostRow | null>(null);
   const [deleteRow, setDeleteRow] = useState<CostRow | null>(null);
+  const [crmSyncOpen, setCrmSyncOpen] = useState(false);
+
+  const syncCrmFn = useServerFn(syncBudgetFromCrm);
+  const syncCrm = useMutation({
+    mutationFn: () => syncCrmFn({ data: { projectId } }),
+    onSuccess: (res) => {
+      toast.success(`Budget initialized from CRM (${res.inserted} rows)`);
+      qc.invalidateQueries({ queryKey: key });
+      setCrmSyncOpen(false);
+    },
+    onError: (e: any) =>
+      toast.error(e?.message ?? "Failed to sync budget from CRM"),
+  });
 
   const toggle = (id: string) =>
     setExpanded((p) => ({ ...p, [id]: !(p[id] ?? true) }));
@@ -373,10 +388,45 @@ export function CostSheet({ projectId }: { projectId: string }) {
             actuals.
           </p>
         </div>
-        <Button size="sm" onClick={() => setAddParentOpen(true)}>
-          <Plus className="size-3.5" /> Add Cost Category
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setCrmSyncOpen(true)}
+          >
+            <CloudDownload className="size-3.5" /> Sync Budget from CRM
+          </Button>
+          <Button size="sm" onClick={() => setAddParentOpen(true)}>
+            <Plus className="size-3.5" /> Add Cost Category
+          </Button>
+        </div>
       </div>
+
+      <AlertDialog open={crmSyncOpen} onOpenChange={setCrmSyncOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Sync Budget from CRM</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will initialize the project budget based on the CRM Presale
+              data. Proceed?
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={syncCrm.isPending}>
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              disabled={syncCrm.isPending}
+              onClick={(e) => {
+                e.preventDefault();
+                syncCrm.mutate();
+              }}
+            >
+              {syncCrm.isPending ? "Syncing…" : "Proceed"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <div className="rounded-xl border bg-card shadow-[var(--shadow-card)]">
         <Table>
