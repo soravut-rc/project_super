@@ -162,7 +162,7 @@ export function TaskResourceSection({
                     <SelectItem key={r.id} value={r.id}>
                       {r.name}
                       {r.role ? ` · ${r.role}` : ""} ·{" "}
-                      {currency(Number(r.rate_per_day) || 0)}/d
+                      {currency(Number(r.rate_per_day) || 0)}/dayay
                     </SelectItem>
                   ))
                 )}
@@ -229,7 +229,7 @@ export function TaskResourceSection({
                   {r?.name ?? "(removed)"}
                 </div>
                 <div className="text-muted-foreground">
-                  {r?.role ?? "—"} · {currency(rate)}/d
+                  {r?.role ?? "—"} · {currency(rate)}/dayay
                 </div>
               </div>
               <Input
