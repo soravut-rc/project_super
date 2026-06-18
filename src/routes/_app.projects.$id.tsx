@@ -990,6 +990,16 @@ function TaskDetailDialog({
 
               <TaskResourceSection taskId={task.id} projectId={projectId} />
 
+              <div className="pt-4 border-t">
+                <ProgressLogFeed
+                  projectId={projectId}
+                  logType="Task"
+                  targetId={task.id}
+                  label="Progress Logs"
+                  placeholder="What's the latest on this task?"
+                />
+              </div>
+
               <div className="pt-4 mt-2 border-t flex justify-end">
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
