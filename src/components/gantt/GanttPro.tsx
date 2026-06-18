@@ -35,7 +35,28 @@ type TaskRow = {
   parent_task_id: string | null;
   progress: number | null;
   sort_order: number | null;
+  actual_end_date: string | null;
 };
+
+function startOfWeekMon(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  const day = x.getDay(); // 0..6 (Sun..Sat)
+  const diff = (day + 6) % 7; // back to Monday
+  x.setDate(x.getDate() - diff);
+  return x;
+}
+function startOfMonth(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  x.setDate(1);
+  return x;
+}
+function addDays(d: Date, n: number): Date {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
 
 type DepRow = {
   id: string;
@@ -132,7 +153,7 @@ export function GanttPro({
     queryFn: async () => {
       const { data, error } = await supabase
         .from("tasks")
-        .select("id, title, start_date, end_date, parent_task_id, progress, sort_order")
+        .select("id, title, start_date, end_date, parent_task_id, progress, sort_order, actual_end_date")
         .eq("project_id", projectId)
         .order("sort_order", { ascending: true, nullsFirst: false } as any);
       if (error) throw error;
@@ -176,42 +197,64 @@ export function GanttPro({
     return out;
   }, [tasks]);
 
-  const { mapped, hiddenCount } = useMemo(() => {
+  const { mapped, syntheticIds, actualMarkers } = useMemo(() => {
     const depsByTask = new Map<string, string[]>();
     for (const d of deps) {
       const arr = depsByTask.get(d.task_id) ?? [];
       arr.push(d.depends_on_task_id);
       depsByTask.set(d.task_id, arr);
     }
-    let hidden = 0;
+    const synthetic = new Set<string>();
+    const markers: { id: string; date: Date; rowIndex: number }[] = [];
     const out: GTask[] = [];
+    // Synthetic fallback window — RENDER ONLY, never persisted.
+    const today0 = new Date();
+    today0.setHours(0, 0, 0, 0);
+    const fbStart = startOfWeekMon(today0);
+    const fbEnd = addDays(fbStart, 4);
+
     for (const t of ordered) {
-      if (!t.start_date || !t.end_date) {
-        hidden++;
-        continue;
-      }
       const isParent = parentIds.has(t.id);
-      const barColor = isParent ? themeColors.muted : themeColors.primary;
-      const barProgress = themeColors.primaryFg;
+      const hasDates = !!(t.start_date && t.end_date);
+      if (!hasDates) synthetic.add(t.id);
+
+      const barColor = hasDates
+        ? isParent
+          ? themeColors.muted
+          : themeColors.primary
+        : "color-mix(in oklab, var(--muted-foreground) 25%, transparent)";
+      const progressColor = isParent
+        ? "color-mix(in oklab, var(--muted-foreground) 65%, black)"
+        : "color-mix(in oklab, var(--primary) 65%, black)";
+
+      const rowIndex = out.length;
       out.push({
         id: t.id,
-        name: t.title,
-        start: parseDate(t.start_date),
-        end: parseDate(t.end_date),
-        progress: t.progress ?? 0,
+        name: hasDates ? t.title : `⚠ ${t.title} (needs dates)`,
+        start: hasDates ? parseDate(t.start_date!) : fbStart,
+        end: hasDates ? parseDate(t.end_date!) : fbEnd,
+        progress: hasDates ? (t.progress ?? 0) : 0,
         type: isParent ? "project" : "task",
         project: t.parent_task_id ?? undefined,
         dependencies: depsByTask.get(t.id),
-        isDisabled: isParent,
+        isDisabled: isParent || !hasDates,
         styles: {
           backgroundColor: barColor,
           backgroundSelectedColor: barColor,
-          progressColor: barProgress,
-          progressSelectedColor: barProgress,
+          progressColor,
+          progressSelectedColor: progressColor,
         },
       });
+
+      if (hasDates && t.actual_end_date) {
+        markers.push({
+          id: t.id,
+          date: parseDate(t.actual_end_date),
+          rowIndex,
+        });
+      }
     }
-    return { mapped: out, hiddenCount: hidden };
+    return { mapped: out, syntheticIds: synthetic, actualMarkers: markers };
   }, [ordered, deps, parentIds, themeColors]);
 
   const dateMut = useMutation({
@@ -366,9 +409,9 @@ export function GanttPro({
               <Plus className="size-3.5 mr-1" /> Add Task
             </Button>
           )}
-          {hiddenCount > 0 && (
+          {syntheticIds.size > 0 && (
             <span className="text-xs text-muted-foreground hidden md:inline">
-              {hiddenCount} hidden — needs start/end dates
+              ⚠ {syntheticIds.size} task{syntheticIds.size === 1 ? "" : "s"} need dates
             </span>
           )}
         </div>
@@ -424,38 +467,118 @@ export function GanttPro({
                   No bars to display — add start and end dates to your tasks.
                 </div>
               ) : (
-                <Gantt
-                  tasks={mapped}
-                  viewMode={view}
-                  listCellWidth=""
-                  columnWidth={columnWidth}
-                  rowHeight={ROW_HEIGHT}
-                  headerHeight={HEADER_HEIGHT}
-                  barBackgroundColor={themeColors.primary}
-                  barBackgroundSelectedColor={themeColors.primary}
-                  barProgressColor={themeColors.primaryFg}
-                  barProgressSelectedColor={themeColors.primaryFg}
-                  projectBackgroundColor={themeColors.muted}
-                  projectBackgroundSelectedColor={themeColors.muted}
-                  projectProgressColor={themeColors.mutedFg}
-                  projectProgressSelectedColor={themeColors.mutedFg}
-                  arrowColor={themeColors.primary}
-                  todayColor="color-mix(in oklab, var(--primary) 18%, transparent)"
-                  onDateChange={(t) => {
-                    if (parentIds.has(t.id)) {
-                      toast.info("Parent dates roll up from sub-tasks");
-                      return false;
-                    }
-                    dateMut.mutate(t);
-                  }}
-                  onProgressChange={(t) => progressMut.mutate(t)}
-                  onDelete={(t) => {
-                    if (!confirm(`Delete "${t.name}"?`)) return false;
-                    deleteMut.mutate(t.id);
-                  }}
-                  onClick={(t) => onTaskClick?.(t.id)}
-                  onDoubleClick={(t) => onTaskClick?.(t.id)}
-                />
+                (() => {
+                  // Mirror gantt-task-react seedDates to compute chart geometry.
+                  const minDate = span.min ?? new Date();
+                  let chartStart: Date;
+                  let pxPerDay: number;
+                  let datesCount: number;
+                  if (view === ViewMode.Day) {
+                    chartStart = addDays(minDate, -1);
+                    pxPerDay = columnWidth;
+                    datesCount = units + 2;
+                  } else if (view === ViewMode.Week) {
+                    chartStart = addDays(startOfWeekMon(minDate), -7);
+                    pxPerDay = columnWidth / 7;
+                    datesCount = units + 2;
+                  } else {
+                    const som = startOfMonth(minDate);
+                    chartStart = new Date(som.getFullYear(), som.getMonth() - 1, 1);
+                    pxPerDay = columnWidth / 30;
+                    datesCount = units + 2;
+                  }
+                  const chartWidthPx = datesCount * columnWidth;
+                  const chartHeightPx = HEADER_HEIGHT + mapped.length * ROW_HEIGHT;
+                  const today = new Date();
+                  today.setHours(0, 0, 0, 0);
+                  const xFor = (d: Date) =>
+                    ((d.getTime() - chartStart.getTime()) / 86400000) * pxPerDay;
+                  const todayX = xFor(today);
+
+                  return (
+                    <div className="relative" style={{ width: chartWidthPx }}>
+                      <Gantt
+                        tasks={mapped}
+                        viewMode={view}
+                        listCellWidth=""
+                        columnWidth={columnWidth}
+                        rowHeight={ROW_HEIGHT}
+                        headerHeight={HEADER_HEIGHT}
+                        barBackgroundColor={themeColors.primary}
+                        barBackgroundSelectedColor={themeColors.primary}
+                        barProgressColor={themeColors.primaryFg}
+                        barProgressSelectedColor={themeColors.primaryFg}
+                        projectBackgroundColor={themeColors.muted}
+                        projectBackgroundSelectedColor={themeColors.muted}
+                        projectProgressColor={themeColors.mutedFg}
+                        projectProgressSelectedColor={themeColors.mutedFg}
+                        arrowColor={themeColors.primary}
+                        todayColor="color-mix(in oklab, var(--primary) 10%, transparent)"
+                        onDateChange={(t) => {
+                          if (syntheticIds.has(t.id)) {
+                            toast.info("Set start and end dates first");
+                            return false;
+                          }
+                          if (parentIds.has(t.id)) {
+                            toast.info("Parent dates roll up from sub-tasks");
+                            return false;
+                          }
+                          dateMut.mutate(t);
+                        }}
+                        onProgressChange={(t) => {
+                          if (syntheticIds.has(t.id)) {
+                            toast.info("Set start and end dates first");
+                            return false;
+                          }
+                          progressMut.mutate(t);
+                        }}
+                        onDelete={(t) => {
+                          if (!confirm(`Delete "${t.name}"?`)) return false;
+                          deleteMut.mutate(t.id);
+                        }}
+                        onClick={(t) => onTaskClick?.(t.id)}
+                        onDoubleClick={(t) => onTaskClick?.(t.id)}
+                      />
+                      {/* Overlay layer — inside the same scroll container, so it
+                          scrolls in lock-step with the Gantt bars. */}
+                      <svg
+                        className="absolute left-0 top-0 pointer-events-none"
+                        width={chartWidthPx}
+                        height={chartHeightPx}
+                        style={{ overflow: "visible" }}
+                      >
+                        {actualMarkers.map((m) => {
+                          const x = xFor(m.date);
+                          const y =
+                            HEADER_HEIGHT + m.rowIndex * ROW_HEIGHT + ROW_HEIGHT / 2;
+                          const s = 6;
+                          return (
+                            <polygon
+                              key={`mk-${m.id}`}
+                              points={`${x},${y - s} ${x + s},${y} ${x},${y + s} ${x - s},${y}`}
+                              fill="#16a34a"
+                              stroke="#ffffff"
+                              strokeWidth={1.5}
+                            >
+                              <title>
+                                Actual finish: {m.date.toLocaleDateString()}
+                              </title>
+                            </polygon>
+                          );
+                        })}
+                        {/* Today line — drawn last so it sits on top of bars. */}
+                        <line
+                          x1={todayX}
+                          x2={todayX}
+                          y1={0}
+                          y2={chartHeightPx}
+                          stroke="#dc2626"
+                          strokeWidth={2}
+                        />
+                      </svg>
+                    </div>
+                  );
+                })()
               )}
             </div>
           </div>
