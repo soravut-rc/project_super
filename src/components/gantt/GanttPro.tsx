@@ -467,38 +467,118 @@ export function GanttPro({
                   No bars to display — add start and end dates to your tasks.
                 </div>
               ) : (
-                <Gantt
-                  tasks={mapped}
-                  viewMode={view}
-                  listCellWidth=""
-                  columnWidth={columnWidth}
-                  rowHeight={ROW_HEIGHT}
-                  headerHeight={HEADER_HEIGHT}
-                  barBackgroundColor={themeColors.primary}
-                  barBackgroundSelectedColor={themeColors.primary}
-                  barProgressColor={themeColors.primaryFg}
-                  barProgressSelectedColor={themeColors.primaryFg}
-                  projectBackgroundColor={themeColors.muted}
-                  projectBackgroundSelectedColor={themeColors.muted}
-                  projectProgressColor={themeColors.mutedFg}
-                  projectProgressSelectedColor={themeColors.mutedFg}
-                  arrowColor={themeColors.primary}
-                  todayColor="color-mix(in oklab, var(--primary) 18%, transparent)"
-                  onDateChange={(t) => {
-                    if (parentIds.has(t.id)) {
-                      toast.info("Parent dates roll up from sub-tasks");
-                      return false;
-                    }
-                    dateMut.mutate(t);
-                  }}
-                  onProgressChange={(t) => progressMut.mutate(t)}
-                  onDelete={(t) => {
-                    if (!confirm(`Delete "${t.name}"?`)) return false;
-                    deleteMut.mutate(t.id);
-                  }}
-                  onClick={(t) => onTaskClick?.(t.id)}
-                  onDoubleClick={(t) => onTaskClick?.(t.id)}
-                />
+                (() => {
+                  // Mirror gantt-task-react seedDates to compute chart geometry.
+                  const minDate = span.min ?? new Date();
+                  let chartStart: Date;
+                  let pxPerDay: number;
+                  let datesCount: number;
+                  if (view === ViewMode.Day) {
+                    chartStart = addDays(minDate, -1);
+                    pxPerDay = columnWidth;
+                    datesCount = units + 2;
+                  } else if (view === ViewMode.Week) {
+                    chartStart = addDays(startOfWeekMon(minDate), -7);
+                    pxPerDay = columnWidth / 7;
+                    datesCount = units + 2;
+                  } else {
+                    const som = startOfMonth(minDate);
+                    chartStart = new Date(som.getFullYear(), som.getMonth() - 1, 1);
+                    pxPerDay = columnWidth / 30;
+                    datesCount = units + 2;
+                  }
+                  const chartWidthPx = datesCount * columnWidth;
+                  const chartHeightPx = HEADER_HEIGHT + mapped.length * ROW_HEIGHT;
+                  const today = new Date();
+                  today.setHours(0, 0, 0, 0);
+                  const xFor = (d: Date) =>
+                    ((d.getTime() - chartStart.getTime()) / 86400000) * pxPerDay;
+                  const todayX = xFor(today);
+
+                  return (
+                    <div className="relative" style={{ width: chartWidthPx }}>
+                      <Gantt
+                        tasks={mapped}
+                        viewMode={view}
+                        listCellWidth=""
+                        columnWidth={columnWidth}
+                        rowHeight={ROW_HEIGHT}
+                        headerHeight={HEADER_HEIGHT}
+                        barBackgroundColor={themeColors.primary}
+                        barBackgroundSelectedColor={themeColors.primary}
+                        barProgressColor={themeColors.primaryFg}
+                        barProgressSelectedColor={themeColors.primaryFg}
+                        projectBackgroundColor={themeColors.muted}
+                        projectBackgroundSelectedColor={themeColors.muted}
+                        projectProgressColor={themeColors.mutedFg}
+                        projectProgressSelectedColor={themeColors.mutedFg}
+                        arrowColor={themeColors.primary}
+                        todayColor="color-mix(in oklab, var(--primary) 10%, transparent)"
+                        onDateChange={(t) => {
+                          if (syntheticIds.has(t.id)) {
+                            toast.info("Set start and end dates first");
+                            return false;
+                          }
+                          if (parentIds.has(t.id)) {
+                            toast.info("Parent dates roll up from sub-tasks");
+                            return false;
+                          }
+                          dateMut.mutate(t);
+                        }}
+                        onProgressChange={(t) => {
+                          if (syntheticIds.has(t.id)) {
+                            toast.info("Set start and end dates first");
+                            return false;
+                          }
+                          progressMut.mutate(t);
+                        }}
+                        onDelete={(t) => {
+                          if (!confirm(`Delete "${t.name}"?`)) return false;
+                          deleteMut.mutate(t.id);
+                        }}
+                        onClick={(t) => onTaskClick?.(t.id)}
+                        onDoubleClick={(t) => onTaskClick?.(t.id)}
+                      />
+                      {/* Overlay layer — inside the same scroll container, so it
+                          scrolls in lock-step with the Gantt bars. */}
+                      <svg
+                        className="absolute left-0 top-0 pointer-events-none"
+                        width={chartWidthPx}
+                        height={chartHeightPx}
+                        style={{ overflow: "visible" }}
+                      >
+                        {actualMarkers.map((m) => {
+                          const x = xFor(m.date);
+                          const y =
+                            HEADER_HEIGHT + m.rowIndex * ROW_HEIGHT + ROW_HEIGHT / 2;
+                          const s = 6;
+                          return (
+                            <polygon
+                              key={`mk-${m.id}`}
+                              points={`${x},${y - s} ${x + s},${y} ${x},${y + s} ${x - s},${y}`}
+                              fill="#16a34a"
+                              stroke="#ffffff"
+                              strokeWidth={1.5}
+                            >
+                              <title>
+                                Actual finish: {m.date.toLocaleDateString()}
+                              </title>
+                            </polygon>
+                          );
+                        })}
+                        {/* Today line — drawn last so it sits on top of bars. */}
+                        <line
+                          x1={todayX}
+                          x2={todayX}
+                          y1={0}
+                          y2={chartHeightPx}
+                          stroke="#dc2626"
+                          strokeWidth={2}
+                        />
+                      </svg>
+                    </div>
+                  );
+                })()
               )}
             </div>
           </div>
