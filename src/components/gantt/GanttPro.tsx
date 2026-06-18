@@ -153,7 +153,7 @@ export function GanttPro({
     queryFn: async () => {
       const { data, error } = await supabase
         .from("tasks")
-        .select("id, title, start_date, end_date, parent_task_id, progress, sort_order")
+        .select("id, title, start_date, end_date, parent_task_id, progress, sort_order, actual_end_date")
         .eq("project_id", projectId)
         .order("sort_order", { ascending: true, nullsFirst: false } as any);
       if (error) throw error;
