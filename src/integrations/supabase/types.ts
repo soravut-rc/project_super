@@ -41,6 +41,64 @@ export type Database = {
         }
         Relationships: []
       }
+      progress_logs: {
+        Row: {
+          content: string
+          created_at: string | null
+          id: string
+          issue_id: string | null
+          log_date: string
+          log_type: string
+          project_id: string
+          risk_id: string | null
+          task_id: string | null
+        }
+        Insert: {
+          content: string
+          created_at?: string | null
+          id?: string
+          issue_id?: string | null
+          log_date?: string
+          log_type: string
+          project_id: string
+          risk_id?: string | null
+          task_id?: string | null
+        }
+        Update: {
+          content?: string
+          created_at?: string | null
+          id?: string
+          issue_id?: string | null
+          log_date?: string
+          log_type?: string
+          project_id?: string
+          risk_id?: string | null
+          task_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "progress_logs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "project_summary_view"
+            referencedColumns: ["project_id"]
+          },
+          {
+            foreignKeyName: "progress_logs_project_id_fkey"
+            columns: ["project_id"]
+            isOneToOne: false
+            referencedRelation: "projects"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "progress_logs_task_id_fkey"
+            columns: ["task_id"]
+            isOneToOne: false
+            referencedRelation: "tasks"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       project_costs: {
         Row: {
           actual_cost: number | null
