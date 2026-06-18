@@ -197,42 +197,64 @@ export function GanttPro({
     return out;
   }, [tasks]);
 
-  const { mapped, hiddenCount } = useMemo(() => {
+  const { mapped, syntheticIds, actualMarkers } = useMemo(() => {
     const depsByTask = new Map<string, string[]>();
     for (const d of deps) {
       const arr = depsByTask.get(d.task_id) ?? [];
       arr.push(d.depends_on_task_id);
       depsByTask.set(d.task_id, arr);
     }
-    let hidden = 0;
+    const synthetic = new Set<string>();
+    const markers: { id: string; date: Date; rowIndex: number }[] = [];
     const out: GTask[] = [];
+    // Synthetic fallback window — RENDER ONLY, never persisted.
+    const today0 = new Date();
+    today0.setHours(0, 0, 0, 0);
+    const fbStart = startOfWeekMon(today0);
+    const fbEnd = addDays(fbStart, 4);
+
     for (const t of ordered) {
-      if (!t.start_date || !t.end_date) {
-        hidden++;
-        continue;
-      }
       const isParent = parentIds.has(t.id);
-      const barColor = isParent ? themeColors.muted : themeColors.primary;
-      const barProgress = themeColors.primaryFg;
+      const hasDates = !!(t.start_date && t.end_date);
+      if (!hasDates) synthetic.add(t.id);
+
+      const barColor = hasDates
+        ? isParent
+          ? themeColors.muted
+          : themeColors.primary
+        : "color-mix(in oklab, var(--muted-foreground) 25%, transparent)";
+      const progressColor = isParent
+        ? "color-mix(in oklab, var(--muted-foreground) 65%, black)"
+        : "color-mix(in oklab, var(--primary) 65%, black)";
+
+      const rowIndex = out.length;
       out.push({
         id: t.id,
-        name: t.title,
-        start: parseDate(t.start_date),
-        end: parseDate(t.end_date),
-        progress: t.progress ?? 0,
+        name: hasDates ? t.title : `⚠ ${t.title} (needs dates)`,
+        start: hasDates ? parseDate(t.start_date!) : fbStart,
+        end: hasDates ? parseDate(t.end_date!) : fbEnd,
+        progress: hasDates ? (t.progress ?? 0) : 0,
         type: isParent ? "project" : "task",
         project: t.parent_task_id ?? undefined,
         dependencies: depsByTask.get(t.id),
-        isDisabled: isParent,
+        isDisabled: isParent || !hasDates,
         styles: {
           backgroundColor: barColor,
           backgroundSelectedColor: barColor,
-          progressColor: barProgress,
-          progressSelectedColor: barProgress,
+          progressColor,
+          progressSelectedColor: progressColor,
         },
       });
+
+      if (hasDates && t.actual_end_date) {
+        markers.push({
+          id: t.id,
+          date: parseDate(t.actual_end_date),
+          rowIndex,
+        });
+      }
     }
-    return { mapped: out, hiddenCount: hidden };
+    return { mapped: out, syntheticIds: synthetic, actualMarkers: markers };
   }, [ordered, deps, parentIds, themeColors]);
 
   const dateMut = useMutation({
