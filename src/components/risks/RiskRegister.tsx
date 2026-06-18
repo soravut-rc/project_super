@@ -5,7 +5,9 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { CalendarIcon, Plus, Trash2 } from "lucide-react";
+import { CalendarIcon, MessageSquare, Plus, Trash2 } from "lucide-react";
+
+import { ProgressLogFeed } from "@/components/progress/ProgressLogFeed";
 
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -94,6 +96,7 @@ type FormVals = z.infer<typeof formSchema>;
 export function RiskRegister({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [logsRisk, setLogsRisk] = useState<Risk | null>(null);
 
   const { data: heat = [] } = useQuery<Heat[]>({
     queryKey: ["risk_heatmap", projectId],
@@ -334,14 +337,25 @@ export function RiskRegister({ projectId }: { projectId: string }) {
                     <TableCell>{r.status ?? "Open"}</TableCell>
                     <TableCell>{r.due_date ?? "—"}</TableCell>
                     <TableCell className="text-right">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        onClick={() => deleteRisk.mutate(r.id)}
-                        aria-label="Delete risk"
-                      >
-                        <Trash2 className="size-4" />
-                      </Button>
+                      <div className="inline-flex items-center gap-0.5">
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => setLogsRisk(r)}
+                          aria-label="Mitigation logs"
+                          title="Mitigation logs"
+                        >
+                          <MessageSquare className="size-4" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => deleteRisk.mutate(r.id)}
+                          aria-label="Delete risk"
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
