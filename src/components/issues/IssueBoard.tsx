@@ -16,6 +16,8 @@ import { format } from "date-fns";
 import { toast } from "sonner";
 import { CalendarIcon, Plus, Upload, X } from "lucide-react";
 
+import { ProgressLogFeed } from "@/components/progress/ProgressLogFeed";
+
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { cn } from "@/lib/utils";
@@ -565,6 +567,18 @@ function IssueFormDialog({
                 </label>
               </div>
               <ImagePreviewList paths={resolvedImages} onRemove={(p) => setResolvedImages((arr) => arr.filter((x) => x !== p))} />
+            </div>
+          )}
+
+          {isEdit && issue && (
+            <div className="pt-4 border-t">
+              <ProgressLogFeed
+                projectId={projectId}
+                logType="Issue"
+                targetId={issue.id}
+                label="Action Logs"
+                placeholder="Log an action taken on this issue…"
+              />
             </div>
           )}
         </div>
