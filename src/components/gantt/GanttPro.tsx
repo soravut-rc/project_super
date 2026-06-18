@@ -409,9 +409,9 @@ export function GanttPro({
               <Plus className="size-3.5 mr-1" /> Add Task
             </Button>
           )}
-          {hiddenCount > 0 && (
+          {syntheticIds.size > 0 && (
             <span className="text-xs text-muted-foreground hidden md:inline">
-              {hiddenCount} hidden — needs start/end dates
+              ⚠ {syntheticIds.size} task{syntheticIds.size === 1 ? "" : "s"} need dates
             </span>
           )}
         </div>
