@@ -30,6 +30,8 @@ import { TaskResourceSection } from "@/components/resources/TaskResourceSection"
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
 import { TaskFormDialog } from "@/components/tasks/TaskFormDialog";
+import { ProgressLogFeed } from "@/components/progress/ProgressLogFeed";
+import { WeeklyReport } from "@/components/reports/WeeklyReport";
 import {
   Dialog,
   DialogContent,
@@ -236,6 +238,7 @@ function ProjectDetail() {
             <TabsTrigger value="resources">Resources</TabsTrigger>
             <TabsTrigger value="risks">Risks</TabsTrigger>
             <TabsTrigger value="issues">Issues &amp; Defects</TabsTrigger>
+            <TabsTrigger value="weekly">Weekly Report</TabsTrigger>
           </TabsList>
           <TabsContent value="kanban" className="mt-4">
             <KanbanBoard
@@ -267,6 +270,9 @@ function ProjectDetail() {
           </TabsContent>
           <TabsContent value="issues" className="mt-4">
             <IssueBoard projectId={id} />
+          </TabsContent>
+          <TabsContent value="weekly" className="mt-4">
+            <WeeklyReport projectId={id} projectName={project?.name ?? undefined} />
           </TabsContent>
         </Tabs>
       </div>
@@ -983,6 +989,16 @@ function TaskDetailDialog({
               </div>
 
               <TaskResourceSection taskId={task.id} projectId={projectId} />
+
+              <div className="pt-4 border-t">
+                <ProgressLogFeed
+                  projectId={projectId}
+                  logType="Task"
+                  targetId={task.id}
+                  label="Progress Logs"
+                  placeholder="What's the latest on this task?"
+                />
+              </div>
 
               <div className="pt-4 mt-2 border-t flex justify-end">
                 <AlertDialog>
