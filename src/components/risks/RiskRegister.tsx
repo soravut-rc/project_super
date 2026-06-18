@@ -364,6 +364,24 @@ export function RiskRegister({ projectId }: { projectId: string }) {
           </TableBody>
         </Table>
       </section>
+
+      <Dialog open={!!logsRisk} onOpenChange={(o) => !o && setLogsRisk(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Mitigation Logs</DialogTitle>
+            <DialogDescription>{logsRisk?.title}</DialogDescription>
+          </DialogHeader>
+          {logsRisk && (
+            <ProgressLogFeed
+              projectId={projectId}
+              logType="Risk"
+              targetId={logsRisk.id}
+              label="Mitigation Logs"
+              placeholder="Log a mitigation action…"
+            />
+          )}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
