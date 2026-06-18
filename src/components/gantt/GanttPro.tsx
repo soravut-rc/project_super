@@ -35,7 +35,28 @@ type TaskRow = {
   parent_task_id: string | null;
   progress: number | null;
   sort_order: number | null;
+  actual_end_date: string | null;
 };
+
+function startOfWeekMon(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  const day = x.getDay(); // 0..6 (Sun..Sat)
+  const diff = (day + 6) % 7; // back to Monday
+  x.setDate(x.getDate() - diff);
+  return x;
+}
+function startOfMonth(d: Date): Date {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  x.setDate(1);
+  return x;
+}
+function addDays(d: Date, n: number): Date {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
 
 type DepRow = {
   id: string;
