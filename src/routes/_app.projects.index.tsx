@@ -1,16 +1,14 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { Plus, List, GanttChartSquare } from "lucide-react";
-import type { ColumnDef } from "@tanstack/react-table";
+import { Plus } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/use-auth";
 import { StatusBadge, type ProjectStatus } from "@/lib/status";
-import { DataTable } from "@/components/data-table";
 import {
   Dialog,
   DialogContent,
@@ -30,8 +28,6 @@ import {
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { MultiSelect } from "@/components/ui/multi-select";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 type ProjectRow = {
   id: string;
@@ -50,7 +46,7 @@ type ProjectRow = {
 };
 
 export const Route = createFileRoute("/_app/projects/")({
-  head: () => ({ meta: [{ title: "Projects — Atelier PM" }] }),
+  head: () => ({ meta: [{ title: "Portfolio — Atelier PM" }] }),
   component: ProjectsPage,
 });
 
@@ -58,9 +54,6 @@ function ProjectsPage() {
   const { roles, user } = useAuth();
   const canCreate = roles.includes("admin") || roles.includes("head_pm");
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<"list" | "timeline">("list");
-  const [statusFilter, setStatusFilter] = useState<string[]>([]);
-  const [managerFilter, setManagerFilter] = useState<string[]>([]);
 
   const { data: projects, isLoading } = useQuery({
     queryKey: ["projects"],
@@ -112,85 +105,27 @@ function ProjectsPage() {
 
   const allRows = (projects ?? []) as ProjectRow[];
 
-  const managerOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const r of allRows) {
-      if (r.manager_id && !seen.has(r.manager_id)) {
-        seen.set(r.manager_id, r.manager_name || "Manager");
-      }
-    }
-    const opts = Array.from(seen.entries()).map(([id, name]) => ({ value: id, label: name }));
-    return [{ value: "__unassigned__", label: "⚠️ Unassigned" }, ...opts];
-  }, [allRows]);
-
-  const filteredRows = useMemo(() => {
-    return allRows.filter((r) => {
-      if (statusFilter.length > 0 && !statusFilter.includes(r.status)) return false;
-      if (managerFilter.length > 0) {
-        const key = r.manager_id ?? "__unassigned__";
-        if (!managerFilter.includes(key)) return false;
-      }
-      return true;
-    });
-  }, [allRows, statusFilter, managerFilter]);
-
   return (
-    <div className="max-w-7xl mx-auto px-6 py-10">
-      <header className="flex items-end justify-between gap-4 flex-wrap">
+    <div className="flex-1 p-8 overflow-y-auto">
+      <header className="flex items-end justify-between gap-4 mb-8">
         <div>
-          <p className="text-xs text-muted-foreground">Portfolio</p>
-          <h1 className="font-serif text-3xl mt-1">Projects</h1>
+          <p className="text-xs text-muted-foreground tracking-widest uppercase">Global Overview</p>
+          <h1 className="font-serif text-3xl mt-1">Portfolio Timeline</h1>
         </div>
-        <div className="flex items-center gap-3 flex-wrap">
-          <MultiSelect
-            label="Managers"
-            placeholder="All Managers"
-            value={managerFilter}
-            onChange={setManagerFilter}
-            options={managerOptions}
-            width="w-[210px]"
-          />
-          <MultiSelect
-            label="Statuses"
-            placeholder="All Statuses"
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[
-              { value: "planning", label: "Planning" },
-              { value: "active", label: "Active" },
-              { value: "on_hold", label: "On Hold" },
-              { value: "completed", label: "Completed" },
-              { value: "cancelled", label: "Cancelled" },
-            ]}
-            width="w-[190px]"
-          />
-          <Tabs value={view} onValueChange={(v) => setView(v as any)}>
-            <TabsList>
-              <TabsTrigger value="list"><List className="size-3.5 mr-1" />List</TabsTrigger>
-              <TabsTrigger value="timeline"><GanttChartSquare className="size-3.5 mr-1" />Timeline</TabsTrigger>
-            </TabsList>
-          </Tabs>
-          {canCreate ? (
+        <div>
+          {canCreate && (
             <Button size="sm" onClick={() => setOpen(true)}>
-              <Plus className="size-3.5" /> New project
+              <Plus className="size-3.5 mr-2" /> New project
             </Button>
-          ) : null}
+          )}
         </div>
       </header>
 
-      <div className="mt-8">
-        {view === "list" ? (
-          <DataTable
-            columns={projectColumns}
-            data={filteredRows}
-            isLoading={isLoading}
-            emptyMessage="No projects match the current filters."
-            pageSize={10}
-          />
-        ) : (
-          <TimelineView rows={filteredRows} />
-        )}
-      </div>
+      {isLoading ? (
+        <div className="text-sm text-muted-foreground italic">Loading portfolio...</div>
+      ) : (
+        <TimelineView rows={allRows} />
+      )}
 
       {user && (
         <NewProjectDialog
@@ -202,59 +137,6 @@ function ProjectsPage() {
     </div>
   );
 }
-
-const projectColumns: ColumnDef<ProjectRow>[] = [
-  {
-    accessorKey: "code",
-    header: "Code",
-    cell: ({ row }) => (
-      <span className="font-mono text-xs text-muted-foreground">{row.original.code}</span>
-    ),
-  },
-  {
-    accessorKey: "name",
-    header: "Name",
-    cell: ({ row }) => (
-      <Link
-        to="/projects/$id"
-        params={{ id: row.original.id }}
-        className="font-medium hover:underline"
-      >
-        {row.original.name}
-      </Link>
-    ),
-  },
-  {
-    accessorKey: "customer",
-    header: "Customer",
-    cell: ({ row }) => (
-      <span className="text-muted-foreground">{row.original.customer ?? "—"}</span>
-    ),
-  },
-  {
-    id: "manager",
-    header: "Manager",
-    cell: ({ row }) => <ManagerInline row={row.original} />,
-  },
-  {
-    accessorKey: "status",
-    header: "Status",
-    cell: ({ row }) => <StatusBadge status={row.original.status} />,
-  },
-  {
-    accessorKey: "contract_value",
-    header: () => <div className="text-right">Contract</div>,
-    cell: ({ row }) => (
-      <div className="text-right tabular-nums">
-        {row.original.contract_value
-          ? `฿${Number(row.original.contract_value).toLocaleString()}`
-          : "—"}
-      </div>
-    ),
-    sortingFn: (a, b) =>
-      Number(a.original.contract_value ?? 0) - Number(b.original.contract_value ?? 0),
-  },
-];
 
 function ManagerInline({ row }: { row: ProjectRow }) {
   if (!row.manager_id) {
@@ -328,7 +210,7 @@ function TimelineView({ rows }: { rows: ProjectRow[] }) {
   if (rows.length === 0) {
     return (
       <div className="rounded-xl border bg-surface-muted/40 py-16 text-center text-sm text-muted-foreground">
-        No projects match the current filters.
+        No projects yet. Get started by creating one.
       </div>
     );
   }
@@ -368,7 +250,7 @@ function TimelineView({ rows }: { rows: ProjectRow[] }) {
             const barColor = STATUS_BAR_COLOR[r.status] ?? "bg-slate-400";
             return (
               <div key={r.id} className="flex border-b hover:bg-muted/30 group">
-                <div className="shrink-0 px-4 py-3 border-r flex items-center gap-3" style={{ width: LEFT_W }}>
+                <div className="shrink-0 px-4 py-3 border-r flex items-center gap-3 bg-card sticky left-0 z-10" style={{ width: LEFT_W }}>
                   <div className="min-w-0 flex-1">
                     <Link
                       to="/projects/$id"
@@ -396,7 +278,7 @@ function TimelineView({ rows }: { rows: ProjectRow[] }) {
                         : "";
                     return (
                       <div
-                        className={`absolute top-1/2 -translate-y-1/2 h-6 rounded-md ${barColor} shadow-sm overflow-hidden`}
+                        className={`absolute top-1/2 -translate-y-1/2 h-6 rounded-md ${barColor} shadow-sm overflow-hidden transition-all hover:brightness-110`}
                         style={{ left: offsetDays * DAY_PX, width: barW, position: "absolute" }}
                         title={`${r.start_date} → ${r.end_date} · Progress: ${pct}% (${done}/${total})`}
                       >
@@ -404,7 +286,7 @@ function TimelineView({ rows }: { rows: ProjectRow[] }) {
                           className="absolute left-0 top-0 h-full bg-black/25"
                           style={{ width: `${pct}%` }}
                         />
-                        <div className="relative z-10 flex items-center h-full px-2 text-[10px] font-medium text-white truncate">
+                        <div className="relative z-10 flex items-center h-full px-2 text-[10px] font-medium text-white truncate drop-shadow-sm">
                           {label}
                         </div>
                       </div>
@@ -418,7 +300,7 @@ function TimelineView({ rows }: { rows: ProjectRow[] }) {
           {/* Undated rows */}
           {undated.map((r) => (
             <div key={r.id} className="flex border-b hover:bg-muted/30">
-              <div className="shrink-0 px-4 py-3 border-r flex items-center gap-3" style={{ width: LEFT_W }}>
+              <div className="shrink-0 px-4 py-3 border-r flex items-center gap-3 bg-card sticky left-0 z-10" style={{ width: LEFT_W }}>
                 <div className="min-w-0 flex-1">
                   <Link
                     to="/projects/$id"
@@ -519,7 +401,7 @@ function NewProjectDialog({
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["projects"] });
-      qc.invalidateQueries({ queryKey: ["project-summary-view"] });
+      qc.invalidateQueries({ queryKey: ["projects-sidebar"] });
       toast.success("Project created");
       form.reset();
       onOpenChange(false);

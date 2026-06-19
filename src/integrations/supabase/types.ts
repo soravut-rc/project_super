@@ -46,6 +46,7 @@ export type Database = {
           content: string
           created_at: string | null
           id: string
+          image_urls: string[] | null
           issue_id: string | null
           log_date: string
           log_type: string
@@ -57,6 +58,7 @@ export type Database = {
           content: string
           created_at?: string | null
           id?: string
+          image_urls?: string[] | null
           issue_id?: string | null
           log_date?: string
           log_type: string
@@ -68,6 +70,7 @@ export type Database = {
           content?: string
           created_at?: string | null
           id?: string
+          image_urls?: string[] | null
           issue_id?: string | null
           log_date?: string
           log_type?: string
@@ -111,6 +114,7 @@ export type Database = {
           item_description: string
           parent_id: string | null
           project_id: string
+          receipt_urls: string[] | null
           remarks: string | null
           updated_at: string | null
         }
@@ -125,6 +129,7 @@ export type Database = {
           item_description: string
           parent_id?: string | null
           project_id: string
+          receipt_urls?: string[] | null
           remarks?: string | null
           updated_at?: string | null
         }
@@ -139,6 +144,7 @@ export type Database = {
           item_description?: string
           parent_id?: string | null
           project_id?: string
+          receipt_urls?: string[] | null
           remarks?: string | null
           updated_at?: string | null
         }
@@ -262,12 +268,11 @@ export type Database = {
           },
         ]
       }
-      project_resources: {
+      global_resources: {
         Row: {
           created_at: string | null
           id: string
           name: string
-          project_id: string
           rate_per_day: number
           role: string | null
         }
@@ -275,7 +280,6 @@ export type Database = {
           created_at?: string | null
           id?: string
           name: string
-          project_id: string
           rate_per_day?: number
           role?: string | null
         }
@@ -283,26 +287,10 @@ export type Database = {
           created_at?: string | null
           id?: string
           name?: string
-          project_id?: string
           rate_per_day?: number
           role?: string | null
         }
-        Relationships: [
-          {
-            foreignKeyName: "project_resources_project_id_fkey"
-            columns: ["project_id"]
-            isOneToOne: false
-            referencedRelation: "project_summary_view"
-            referencedColumns: ["project_id"]
-          },
-          {
-            foreignKeyName: "project_resources_project_id_fkey"
-            columns: ["project_id"]
-            isOneToOne: false
-            referencedRelation: "projects"
-            referencedColumns: ["id"]
-          },
-        ]
+        Relationships: []
       }
       project_risks: {
         Row: {
@@ -310,6 +298,7 @@ export type Database = {
           created_at: string | null
           due_date: string | null
           id: string
+          image_urls: string[] | null
           impact: number
           mitigation_plan: string | null
           owner_id: string | null
@@ -324,6 +313,7 @@ export type Database = {
           created_at?: string | null
           due_date?: string | null
           id?: string
+          image_urls?: string[] | null
           impact: number
           mitigation_plan?: string | null
           owner_id?: string | null
@@ -338,6 +328,7 @@ export type Database = {
           created_at?: string | null
           due_date?: string | null
           id?: string
+          image_urls?: string[] | null
           impact?: number
           mitigation_plan?: string | null
           owner_id?: string | null
@@ -500,6 +491,8 @@ export type Database = {
           resource_id: string
           task_id: string
           total_cost: number | null
+          start_date: string | null
+          end_date: string | null
         }
         Insert: {
           allocated_mandays?: number
@@ -508,6 +501,8 @@ export type Database = {
           resource_id: string
           task_id: string
           total_cost?: number | null
+          start_date?: string | null
+          end_date?: string | null
         }
         Update: {
           allocated_mandays?: number
@@ -516,13 +511,15 @@ export type Database = {
           resource_id?: string
           task_id?: string
           total_cost?: number | null
+          start_date?: string | null
+          end_date?: string | null
         }
         Relationships: [
           {
             foreignKeyName: "task_resources_resource_id_fkey"
             columns: ["resource_id"]
             isOneToOne: false
-            referencedRelation: "project_resources"
+            referencedRelation: "global_resources"
             referencedColumns: ["id"]
           },
           {

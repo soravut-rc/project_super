@@ -25,7 +25,7 @@ import { GanttPro } from "@/components/gantt/GanttPro";
 import { CostSheet } from "@/components/costs/CostSheet";
 import { RiskRegister } from "@/components/risks/RiskRegister";
 import { IssueBoard } from "@/components/issues/IssueBoard";
-import { ResourcePool } from "@/components/resources/ResourcePool";
+
 import { TaskResourceSection } from "@/components/resources/TaskResourceSection";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 
@@ -40,6 +40,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetFooter,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import {
   Select,
@@ -203,7 +211,7 @@ function ProjectDetail() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-10">
+    <div className="flex-1 flex flex-col w-full px-6 py-8">
       <Link
         to="/projects"
         className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
@@ -228,30 +236,17 @@ function ProjectDetail() {
         </div>
       </header>
 
-      <div className="mt-8">
-        <Tabs defaultValue="kanban">
-          <TabsList>
-            <TabsTrigger value="kanban">Kanban</TabsTrigger>
-            <TabsTrigger value="gantt">Timeline (Legacy)</TabsTrigger>
-            <TabsTrigger value="gantt-pro">Timeline (Pro)</TabsTrigger>
-            <TabsTrigger value="costs">Cost Sheet</TabsTrigger>
-            <TabsTrigger value="resources">Resources</TabsTrigger>
-            <TabsTrigger value="risks">Risks</TabsTrigger>
-            <TabsTrigger value="issues">Issues &amp; Defects</TabsTrigger>
-            <TabsTrigger value="weekly">Weekly Report</TabsTrigger>
+      <div className="mt-8 flex-1 flex flex-col min-h-0">
+        <Tabs defaultValue="timeline" className="flex-1 flex flex-col h-full">
+          <TabsList className="bg-transparent border-b rounded-none w-full justify-start h-auto p-0 mb-4 space-x-6">
+            <TabsTrigger value="timeline" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-2 py-3">Timeline</TabsTrigger>
+            <TabsTrigger value="board" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-2 py-3">Board</TabsTrigger>
+            <TabsTrigger value="financials" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-2 py-3">Financials</TabsTrigger>
+            <TabsTrigger value="tracking" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent px-2 py-3">Logs &amp; Tracking</TabsTrigger>
           </TabsList>
-          <TabsContent value="kanban" className="mt-4">
-            <KanbanBoard
-              tasks={tasks.filter((t) => !(t as any).parent_task_id)}
-              onTaskMove={handleTaskMove}
-              onTaskClick={(t) => setSelectedTaskId(t.id)}
-            />
-          </TabsContent>
-          <TabsContent value="gantt" className="mt-4">
-            <GanttBoard projectId={id} />
-          </TabsContent>
-          <TabsContent value="gantt-pro" className="mt-4">
-            <div className="relative left-1/2 right-1/2 -ml-[50vw] -mr-[50vw] w-screen px-6 flex flex-col">
+          
+          <TabsContent value="timeline" className="flex-1 mt-0 outline-none">
+            <div className="flex flex-col h-[calc(100vh-220px)]">
               <GanttPro
                 projectId={id}
                 onTaskClick={(taskId) => setSelectedTaskId(taskId)}
@@ -259,20 +254,37 @@ function ProjectDetail() {
               />
             </div>
           </TabsContent>
-          <TabsContent value="costs" className="mt-4">
-            <CostSheet projectId={id} />
+
+          <TabsContent value="board" className="flex-1 mt-0 outline-none">
+            <KanbanBoard
+              tasks={tasks.filter((t) => !(t as any).parent_task_id)}
+              onTaskMove={handleTaskMove}
+              onTaskClick={(t) => setSelectedTaskId(t.id)}
+            />
           </TabsContent>
-          <TabsContent value="resources" className="mt-4">
-            <ResourcePool projectId={id} />
+
+          <TabsContent value="financials" className="flex-1 mt-0 outline-none space-y-12">
+            <div>
+              <h2 className="text-xl font-serif mb-4">Cost Sheet (BOM)</h2>
+              <CostSheet projectId={id} />
+            </div>
           </TabsContent>
-          <TabsContent value="risks" className="mt-4">
-            <RiskRegister projectId={id} />
-          </TabsContent>
-          <TabsContent value="issues" className="mt-4">
-            <IssueBoard projectId={id} />
-          </TabsContent>
-          <TabsContent value="weekly" className="mt-4">
-            <WeeklyReport projectId={id} projectName={project?.name ?? undefined} />
+
+          <TabsContent value="tracking" className="flex-1 mt-0 outline-none space-y-12">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
+              <div>
+                <h2 className="text-xl font-serif mb-4">Risk Register</h2>
+                <RiskRegister projectId={id} />
+              </div>
+              <div>
+                <h2 className="text-xl font-serif mb-4">Issues &amp; Defects</h2>
+                <IssueBoard projectId={id} />
+              </div>
+            </div>
+            <div>
+              <h2 className="text-xl font-serif mb-4">Weekly Report</h2>
+              <WeeklyReport projectId={id} projectName={project?.name ?? undefined} />
+            </div>
           </TabsContent>
         </Tabs>
       </div>
@@ -295,7 +307,7 @@ function ProjectDetail() {
         onOpenChange={(o) => !o && setSelectedTaskId(null)}
       />
 
-      <ProjectSettingsDialog
+      <ProjectSettingsSheet
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         projectId={id}
@@ -317,7 +329,7 @@ const PROJECT_STATUSES: { value: string; label: string }[] = [
   { value: "cancelled", label: "Cancelled" },
 ];
 
-function ProjectSettingsDialog({
+function ProjectSettingsSheet({
   open,
   onOpenChange,
   projectId,
@@ -378,6 +390,7 @@ function ProjectSettingsDialog({
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["project", projectId] });
       qc.invalidateQueries({ queryKey: ["projects"] });
+      qc.invalidateQueries({ queryKey: ["projects-sidebar"] });
       qc.invalidateQueries({ queryKey: ["project-summary-view"] });
       toast.success("Project updated");
       onOpenChange(false);
@@ -386,13 +399,13 @@ function ProjectSettingsDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Project Settings</DialogTitle>
-          <DialogDescription>{currentName}</DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="sm:max-w-md overflow-y-auto">
+        <SheetHeader className="mb-6">
+          <SheetTitle className="font-serif text-2xl">Project Control Center</SheetTitle>
+          <SheetDescription>{currentName}</SheetDescription>
+        </SheetHeader>
+        <div className="space-y-6">
           <div className="space-y-2">
             <label className="text-sm font-medium">Status</label>
             <Select value={status} onValueChange={setStatus}>
@@ -455,16 +468,16 @@ function ProjectSettingsDialog({
             </div>
           </div>
         </div>
-        <DialogFooter>
+        <SheetFooter className="mt-8 pt-4 border-t">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
           <Button onClick={() => save.mutate()} disabled={save.isPending}>
-            {save.isPending ? "Saving…" : "Save"}
+            {save.isPending ? "Saving…" : "Save Changes"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -530,7 +543,7 @@ function TaskDetailDialog({
 }) {
   const qc = useQueryClient();
   const tasksKey = ["tasks", projectId] as const;
-  const ganttKey = ["gantt-tasks", projectId] as const;
+  const ganttKey = ["gantt-pro-tasks", projectId] as const;
   const [editing, setEditing] = useState(false);
   const [addingChild, setAddingChild] = useState(false);
   const [editingChild, setEditingChild] = useState<{

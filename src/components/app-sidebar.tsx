@@ -9,6 +9,7 @@ import {
   LogOut,
   Sparkles,
   Users,
+  UserCog,
   ChevronLeft,
   ChevronRight,
 } from "lucide-react";
@@ -26,6 +27,7 @@ const baseItems = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { to: "/projects", label: "Projects", icon: FolderKanban },
   { to: "/tasks", label: "My Tasks", icon: ListChecks },
+  { to: "/resources", label: "Resources", icon: Users },
 ];
 
 const STORAGE_KEY = "pm.sidebar.collapsed";
@@ -35,7 +37,7 @@ export function AppSidebar() {
   const { user, roles, signOut } = useAuth();
   const { theme, toggle } = useTheme();
   const items = roles.includes("admin")
-    ? [...baseItems, { to: "/admin/users", label: "Users", icon: Users }]
+    ? [...baseItems, { to: "/admin/users", label: "Users", icon: UserCog }]
     : baseItems;
 
   const [collapsed, setCollapsed] = useState<boolean>(() => {

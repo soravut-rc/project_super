@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Pencil, Plus, Trash2, Users, Clock } from "lucide-react";
+import { Pencil, Plus, Trash2, Users } from "lucide-react";
 
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -49,9 +49,8 @@ export const RESOURCE_ROLES = [
 ] as const;
 export type ResourceRole = (typeof RESOURCE_ROLES)[number];
 
-export type ProjectResource = {
+export type GlobalResource = {
   id: string;
-  project_id: string;
   name: string;
   role: ResourceRole | null;
   rate_per_day: number;
@@ -59,46 +58,28 @@ export type ProjectResource = {
 
 import { formatCurrency as currency } from "@/lib/format";
 
-export function ResourcePool({ projectId }: { projectId: string }) {
+export function GlobalResourcePool() {
   const qc = useQueryClient();
-  const key = ["project-resources", projectId] as const;
+  const key = ["global-resources"] as const;
 
-  const { data: resources = [], isLoading } = useQuery<ProjectResource[]>({
+  const { data: resources = [], isLoading } = useQuery<GlobalResource[]>({
     queryKey: key,
     queryFn: async () => {
       const { data, error } = await supabase
-        .from("project_resources")
-        .select("id, project_id, name, role, rate_per_day")
-        .eq("project_id", projectId)
+        .from("global_resources")
+        .select("id, name, role, rate_per_day")
         .order("created_at", { ascending: true });
       if (error) throw error;
-      return (data ?? []) as ProjectResource[];
-    },
-  });
-
-  const { data: totalMandays = 0 } = useQuery<number>({
-    queryKey: ["project-mandays", projectId],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("task_resources")
-        .select("allocated_mandays, tasks!inner(project_id)")
-        .eq("tasks.project_id", projectId);
-      if (error) throw error;
-      return (data ?? []).reduce(
-        (s: number, r: any) => s + (Number(r.allocated_mandays) || 0),
-        0,
-      );
+      return (data ?? []) as GlobalResource[];
     },
   });
 
   const [addOpen, setAddOpen] = useState(false);
-  const [editing, setEditing] = useState<ProjectResource | null>(null);
-  const [deleting, setDeleting] = useState<ProjectResource | null>(null);
+  const [editing, setEditing] = useState<GlobalResource | null>(null);
+  const [deleting, setDeleting] = useState<GlobalResource | null>(null);
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: key });
-    qc.invalidateQueries({ queryKey: ["project-mandays", projectId] });
-    qc.invalidateQueries({ queryKey: ["project-labor-total", projectId] });
   };
 
   const saveMut = useMutation({
@@ -110,13 +91,12 @@ export function ResourcePool({ projectId }: { projectId: string }) {
     }) => {
       if (v.id) {
         const { error } = await supabase
-          .from("project_resources")
+          .from("global_resources")
           .update({ name: v.name, role: v.role, rate_per_day: v.rate_per_day })
           .eq("id", v.id);
         if (error) throw error;
       } else {
-        const { error } = await supabase.from("project_resources").insert({
-          project_id: projectId,
+        const { error } = await supabase.from("global_resources").insert({
           name: v.name,
           role: v.role,
           rate_per_day: v.rate_per_day,
@@ -136,7 +116,7 @@ export function ResourcePool({ projectId }: { projectId: string }) {
   const deleteMut = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await supabase
-        .from("project_resources")
+        .from("global_resources")
         .delete()
         .eq("id", id);
       if (error) throw error;
@@ -159,20 +139,13 @@ export function ResourcePool({ projectId }: { projectId: string }) {
           label="Total Team Members"
           value={totalMembers.toString()}
         />
-        <SummaryCard
-          icon={<Clock className="size-4" />}
-          label="Total Project Man-days"
-          value={totalMandays.toLocaleString(undefined, {
-            maximumFractionDigits: 2,
-          })}
-        />
       </div>
 
       <div className="flex items-center justify-between">
         <div>
           <h2 className="font-serif text-lg">Resource Pool</h2>
           <p className="text-xs text-muted-foreground">
-            Team members available to be assigned to tasks on this project.
+            Manage the global pool of team members available for tasks across all projects.
           </p>
         </div>
         <Button size="sm" onClick={() => setAddOpen(true)}>
@@ -275,8 +248,8 @@ export function ResourcePool({ projectId }: { projectId: string }) {
           <AlertDialogHeader>
             <AlertDialogTitle>Remove team member?</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleting?.name} will be unassigned from all tasks on this
-              project. This cannot be undone.
+              {deleting?.name} will be unassigned from all tasks across all
+              projects. This cannot be undone.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -325,7 +298,7 @@ function ResourceFormDialog({
 }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  initial: ProjectResource | null;
+  initial: GlobalResource | null;
   onSubmit: (v: { name: string; role: ResourceRole; rate_per_day: number }) => void;
   pending: boolean;
 }) {
@@ -352,7 +325,7 @@ function ResourceFormDialog({
             {initial ? "Edit team member" : "Add team member"}
           </DialogTitle>
           <DialogDescription>
-            Resources can be assigned to tasks and contribute to labor cost.
+            Global resources can be assigned to tasks in any project.
           </DialogDescription>
         </DialogHeader>
         <form

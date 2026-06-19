@@ -5,7 +5,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
 import { format } from "date-fns";
-import { CalendarIcon, MessageSquare, Plus, Trash2 } from "lucide-react";
+import { CalendarIcon, MessageSquare, Plus, Trash2, Edit2, Paperclip, X, Image as ImageIcon } from "lucide-react";
 
 import { ProgressLogFeed } from "@/components/progress/ProgressLogFeed";
 
@@ -62,6 +62,7 @@ type Risk = {
   owner_id: string | null;
   status: string | null;
   due_date: string | null;
+  image_urls: string[] | null;
 };
 type Profile = { id: string; full_name: string | null; email: string | null };
 
@@ -96,6 +97,7 @@ type FormVals = z.infer<typeof formSchema>;
 export function RiskRegister({ projectId }: { projectId: string }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
+  const [editingRisk, setEditingRisk] = useState<Risk | null>(null);
   const [logsRisk, setLogsRisk] = useState<Risk | null>(null);
 
   const { data: heat = [] } = useQuery<Heat[]>({
@@ -113,10 +115,10 @@ export function RiskRegister({ projectId }: { projectId: string }) {
   const { data: risks = [] } = useQuery<Risk[]>({
     queryKey: ["project_risks", projectId],
     queryFn: async () => {
-      const { data, error } = await (supabase as any)
+      const { data, error } = await supabase
         .from("project_risks")
         .select(
-          "id, project_id, title, category, probability, impact, mitigation_plan, owner_id, status, due_date",
+          "id, project_id, title, category, probability, impact, mitigation_plan, owner_id, status, due_date, image_urls",
         )
         .eq("project_id", projectId)
         .order("created_at", { ascending: false });
@@ -149,28 +151,31 @@ export function RiskRegister({ projectId }: { projectId: string }) {
   };
 
   const createRisk = useMutation({
-    mutationFn: async (v: FormVals) => {
-      const payload = {
-        project_id: projectId,
-        title: v.title,
-        category: v.category,
-        probability: v.probability,
-        impact: v.impact,
-        status: v.status,
-        owner_id: v.owner_id || null,
-        due_date: v.due_date ? format(v.due_date, "yyyy-MM-dd") : null,
-        mitigation_plan: v.mitigation_plan || null,
-      };
-      const { error } = await (supabase as any).from("project_risks").insert(payload);
+    mutationFn: async (payload: Partial<Risk>) => {
+      const { error } = await supabase.from("project_risks").insert(payload);
       if (error) throw error;
     },
     onSuccess: () => {
-      toast.success("Risk added");
       qc.invalidateQueries({ queryKey: ["project_risks", projectId] });
       qc.invalidateQueries({ queryKey: ["risk_heatmap", projectId] });
       setOpen(false);
+      toast.success("Risk added");
     },
-    onError: (e: any) => toast.error(e.message ?? "Failed to add risk"),
+    onError: (e: any) => toast.error(e?.message ?? "Failed to add risk"),
+  });
+
+  const updateRisk = useMutation({
+    mutationFn: async ({ id, payload }: { id: string; payload: Partial<Risk> }) => {
+      const { error } = await supabase.from("project_risks").update(payload).eq("id", id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["project_risks", projectId] });
+      qc.invalidateQueries({ queryKey: ["risk_heatmap", projectId] });
+      setEditingRisk(null);
+      toast.success("Risk updated");
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to update risk"),
   });
 
   const deleteRisk = useMutation({
@@ -201,12 +206,17 @@ export function RiskRegister({ projectId }: { projectId: string }) {
               Open risks aggregated by probability × impact.
             </p>
           </div>
-          <AddRiskDialog
+          <RiskDialog
             open={open}
             onOpenChange={setOpen}
             profiles={profiles}
-            onSubmit={(v) => createRisk.mutate(v)}
+            onSubmit={(v) => createRisk.mutate({
+                ...v,
+                project_id: projectId,
+                due_date: v.due_date ? format(v.due_date, "yyyy-MM-dd") : null,
+            })}
             submitting={createRisk.isPending}
+            projectId={projectId}
           />
         </div>
 
@@ -341,6 +351,15 @@ export function RiskRegister({ projectId }: { projectId: string }) {
                         <Button
                           size="icon"
                           variant="ghost"
+                          onClick={() => setEditingRisk(r)}
+                          aria-label="Edit risk"
+                          title="Edit risk"
+                        >
+                          <Edit2 className="size-4" />
+                        </Button>
+                        <Button
+                          size="icon"
+                          variant="ghost"
                           onClick={() => setLogsRisk(r)}
                           aria-label="Mitigation logs"
                           title="Mitigation logs"
@@ -382,6 +401,24 @@ export function RiskRegister({ projectId }: { projectId: string }) {
           )}
         </DialogContent>
       </Dialog>
+      
+      {editingRisk && (
+        <RiskDialog
+          open={true}
+          onOpenChange={(v) => !v && setEditingRisk(null)}
+          profiles={profiles}
+          initialData={editingRisk}
+          onSubmit={(v) => updateRisk.mutate({
+            id: editingRisk.id,
+            payload: {
+                ...v,
+                due_date: v.due_date ? format(v.due_date, "yyyy-MM-dd") : null,
+            }
+          })}
+          submitting={updateRisk.isPending}
+          projectId={projectId}
+        />
+      )}
     </div>
   );
 }
@@ -395,54 +432,112 @@ function LegendSwatch({ cls, label }: { cls: string; label: string }) {
   );
 }
 
-function AddRiskDialog({
+function RiskDialog({
   open,
   onOpenChange,
   profiles,
+  initialData,
   onSubmit,
   submitting,
+  projectId,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   profiles: Profile[];
-  onSubmit: (v: FormVals) => void;
+  initialData?: Risk;
+  onSubmit: (v: FormVals & { image_urls: string[] | null }) => void;
   submitting: boolean;
+  projectId: string;
 }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
+
   const form = useForm<FormVals>({
     resolver: zodResolver(formSchema),
     defaultValues: {
-      title: "",
-      category: "Technical",
-      probability: 3,
-      impact: 3,
-      status: "Open",
-      owner_id: null,
-      due_date: null,
-      mitigation_plan: "",
+      title: initialData?.title ?? "",
+      category: initialData?.category ?? "Technical",
+      probability: initialData?.probability ?? 3,
+      impact: initialData?.impact ?? 3,
+      status: initialData?.status ?? "Open",
+      owner_id: initialData?.owner_id ?? null,
+      due_date: initialData?.due_date ? new Date(initialData.due_date) : null,
+      mitigation_plan: initialData?.mitigation_plan ?? "",
     },
   });
+
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      setFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
+    }
+  };
+
+  const removeFile = (index: number) => {
+    setFiles((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const handleSubmitWrapper = async (v: FormVals) => {
+    setIsUploading(true);
+    let uploadedUrls: string[] = [];
+    
+    try {
+      if (files.length > 0) {
+        for (const file of files) {
+          const fileExt = file.name.split('.').pop();
+          const fileName = `${Math.random().toString(36).substring(2)}.${fileExt}`;
+          const filePath = `${projectId}/${fileName}`;
+          
+          const { error: uploadError } = await supabase.storage
+            .from("project_attachments")
+            .upload(filePath, file);
+            
+          if (uploadError) throw uploadError;
+          
+          const { data: { publicUrl } } = supabase.storage
+            .from("project_attachments")
+            .getPublicUrl(filePath);
+            
+          uploadedUrls.push(publicUrl);
+        }
+      }
+
+      // Merge with existing image_urls if editing
+      const finalUrls = [...(initialData?.image_urls || []), ...uploadedUrls];
+
+      await onSubmit({ ...v, image_urls: finalUrls.length > 0 ? finalUrls : null });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to upload files");
+    } finally {
+      setIsUploading(false);
+    }
+  };
 
   return (
     <Dialog
       open={open}
       onOpenChange={(v) => {
         onOpenChange(v);
-        if (!v) form.reset();
+        if (!v) {
+            form.reset();
+            setFiles([]);
+        }
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm" className="gap-1.5">
-          <Plus className="size-3.5" /> Add risk
-        </Button>
+        {!initialData && (
+          <Button size="sm" className="gap-1.5">
+            <Plus className="size-3.5" /> Add risk
+          </Button>
+        )}
       </DialogTrigger>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>New risk</DialogTitle>
+          <DialogTitle>{initialData ? "Edit risk" : "New risk"}</DialogTitle>
           <DialogDescription>Log a new risk with probability and impact (1-5).</DialogDescription>
         </DialogHeader>
         <Form {...form}>
           <form
-            onSubmit={form.handleSubmit((v) => onSubmit(v))}
+            onSubmit={form.handleSubmit(handleSubmitWrapper)}
             className="space-y-4"
           >
             <FormField
@@ -647,12 +742,65 @@ function AddRiskDialog({
                 </FormItem>
               )}
             />
-            <DialogFooter>
+
+            {/* Evidence Attachments */}
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Attachments (Photos/Docs)</label>
+              
+              {initialData?.image_urls && initialData.image_urls.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {initialData.image_urls.map((url, idx) => (
+                    <a key={`exist-${idx}`} href={url} target="_blank" rel="noreferrer" className="block border rounded overflow-hidden">
+                      {url.match(/\.(jpeg|jpg|gif|png)$/) != null ? (
+                        <img src={url} alt="Attachment" className="h-12 w-12 object-cover hover:opacity-80 transition-opacity" />
+                      ) : (
+                        <div className="h-12 w-12 bg-muted flex items-center justify-center hover:bg-muted/80 transition-colors">
+                          <Paperclip className="h-5 w-5 text-muted-foreground" />
+                        </div>
+                      )}
+                    </a>
+                  ))}
+                </div>
+              )}
+
+              {files.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {files.map((file, idx) => (
+                    <div key={`new-${idx}`} className="relative group rounded bg-muted flex items-center justify-center p-1 border h-12 w-12">
+                      <ImageIcon className="h-5 w-5 text-muted-foreground opacity-50" />
+                      <button
+                        type="button"
+                        onClick={() => removeFile(idx)}
+                        className="absolute -top-1.5 -right-1.5 bg-destructive text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="relative">
+                <Input
+                  type="file"
+                  multiple
+                  accept="image/*,application/pdf"
+                  className="absolute inset-0 opacity-0 cursor-pointer w-full"
+                  onChange={handleFileSelect}
+                />
+                <Button type="button" variant="outline" size="sm" className="w-full gap-1.5 border-dashed">
+                  <Paperclip className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-muted-foreground">Select files to attach</span>
+                </Button>
+              </div>
+            </div>
+
+            <DialogFooter className="pt-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button type="submit" disabled={submitting}>
-                {submitting ? "Saving…" : "Save risk"}
+              <Button type="submit" disabled={submitting || isUploading}>
+                {submitting || isUploading ? "Saving…" : "Save risk"}
               </Button>
             </DialogFooter>
           </form>

@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { toast } from "sonner";
-import { ChevronDown, ChevronRight, CloudDownload, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, CloudDownload, Lock, Pencil, Plus, Trash2, Paperclip, X, Image as ImageIcon, FileText } from "lucide-react";
 import { syncBudgetFromCrm } from "@/lib/crm-sync.functions";
 import {
   AlertDialog,
@@ -86,6 +86,7 @@ type CostRow = {
   is_unplanned: boolean | null;
   remarks: string | null;
   created_at: string | null;
+  receipt_urls: string[] | null;
 };
 
 import { formatCurrency as currency } from "@/lib/format";
@@ -103,7 +104,7 @@ export function CostSheet({ projectId }: { projectId: string }) {
       const { data, error } = await supabase
         .from("project_costs")
         .select(
-          "id, project_id, parent_id, category, item_description, estimate_cost, actual_cost, is_unplanned, remarks, created_at",
+          "id, project_id, parent_id, category, item_description, estimate_cost, actual_cost, is_unplanned, remarks, created_at, receipt_urls",
         )
         .eq("project_id", projectId)
         .order("created_at", { ascending: true });
@@ -156,6 +157,7 @@ export function CostSheet({ projectId }: { projectId: string }) {
       is_unplanned: false,
       remarks: "Auto-rolled up from Resource allocations on tasks.",
       created_at: null,
+      receipt_urls: null,
     }),
     [projectId, laborEstimate, laborActual],
   );
@@ -245,6 +247,7 @@ export function CostSheet({ projectId }: { projectId: string }) {
       actual_cost: number;
       is_unplanned: boolean;
       remarks: string | null;
+      receipt_urls?: string[] | null;
     }) => {
       const { error } = await supabase.from("project_costs").insert({
         project_id: projectId,
@@ -255,6 +258,7 @@ export function CostSheet({ projectId }: { projectId: string }) {
         actual_cost: v.actual_cost,
         is_unplanned: v.is_unplanned,
         remarks: v.remarks,
+        receipt_urls: v.receipt_urls ?? null,
         created_by: user?.id ?? null,
       });
       if (error) throw error;
@@ -629,7 +633,26 @@ export function CostSheet({ projectId }: { projectId: string }) {
                             {cEst ? currency(cVar) : "—"}
                           </TableCell>
                           <TableCell className="text-muted-foreground text-xs">
-                            {c.remarks ?? "—"}
+                            <div className="flex flex-col gap-1">
+                              <span>{c.remarks ?? "—"}</span>
+                              {c.receipt_urls && c.receipt_urls.length > 0 && (
+                                <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                                  {c.receipt_urls.map((url, idx) => (
+                                    <a
+                                      key={idx}
+                                      href={url}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="inline-flex items-center gap-1 text-[10px] text-blue-500 hover:text-blue-600 bg-blue-500/10 px-1.5 py-0.5 rounded"
+                                      title="View receipt"
+                                    >
+                                      <Paperclip className="size-3" />
+                                      Receipt {idx + 1}
+                                    </a>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-0.5">
@@ -694,8 +717,18 @@ export function CostSheet({ projectId }: { projectId: string }) {
       />
       <AddChildDialog
         parent={addChildFor}
-        onOpenChange={(o) => !o && setAddChildFor(null)}
-        onSubmit={(v) => addChild.mutate(v)}
+        onOpenChange={(v) => !v && setAddChildFor(null)}
+        projectId={projectId}
+        onSubmit={(v) => {
+          addChild.mutate({
+            parent: v.parent,
+            item_description: v.item_description,
+            actual_cost: v.actual_cost,
+            is_unplanned: v.is_unplanned,
+            remarks: v.remarks,
+            receipt_urls: v.receipt_urls,
+          });
+        }}
       />
       <EditCostDialog
         row={editRow}
@@ -894,6 +927,7 @@ function AddChildDialog({
   parent,
   onOpenChange,
   onSubmit,
+  projectId,
 }: {
   parent: CostRow | null;
   onOpenChange: (o: boolean) => void;
@@ -903,8 +937,13 @@ function AddChildDialog({
     actual_cost: number;
     is_unplanned: boolean;
     remarks: string | null;
+    receipt_urls: string[] | null;
   }) => void;
+  projectId: string;
 }) {
+  const [files, setFiles] = useState<File[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
+
   const form = useForm<ChildForm>({
     resolver: zodResolver(childSchema),
     defaultValues: {
@@ -932,17 +971,46 @@ function AddChildDialog({
         </DialogHeader>
         <Form {...form}>
           <form
-            onSubmit={form.handleSubmit((v) => {
+            onSubmit={form.handleSubmit(async (v) => {
               if (!parent) return;
-              onSubmit({
-                parent,
-                item_description: v.item_description,
-                actual_cost: v.actual_cost,
-                is_unplanned: v.is_unplanned,
-                remarks: v.remarks ? v.remarks : null,
-              });
-              onOpenChange(false);
-              form.reset();
+              setIsUploading(true);
+              let uploadedUrls: string[] = [];
+              try {
+                if (files.length > 0) {
+                  for (const file of files) {
+                    const fileExt = file.name.split('.').pop();
+                    const fileName = `${Math.random().toString(36).substring(2)}.${fileExt}`;
+                    const filePath = `${projectId}/${fileName}`;
+                    
+                    const { error: uploadError } = await supabase.storage
+                      .from("project_attachments")
+                      .upload(filePath, file);
+                      
+                    if (uploadError) throw uploadError;
+                    
+                    const { data: { publicUrl } } = supabase.storage
+                      .from("project_attachments")
+                      .getPublicUrl(filePath);
+                      
+                    uploadedUrls.push(publicUrl);
+                  }
+                }
+                onSubmit({
+                  parent,
+                  item_description: v.item_description,
+                  actual_cost: v.actual_cost,
+                  is_unplanned: v.is_unplanned,
+                  remarks: v.remarks ? v.remarks : null,
+                  receipt_urls: uploadedUrls.length > 0 ? uploadedUrls : null,
+                });
+                onOpenChange(false);
+                form.reset();
+                setFiles([]);
+              } catch (err: any) {
+                toast.error(err.message || "Upload failed");
+              } finally {
+                setIsUploading(false);
+              }
             })}
             className="space-y-4"
           >
@@ -1000,6 +1068,48 @@ function AddChildDialog({
                 </FormItem>
               )}
             />
+            
+            <div className="space-y-2">
+              <label className="text-sm font-medium">Receipts / Invoices</label>
+              {files.length > 0 && (
+                <div className="flex flex-wrap gap-2 mb-2">
+                  {files.map((file, idx) => (
+                    <div key={idx} className="relative group rounded bg-muted flex items-center justify-center p-1 border h-12 w-12 text-xs text-center overflow-hidden">
+                      {file.type.startsWith('image/') ? (
+                        <ImageIcon className="h-5 w-5 text-muted-foreground opacity-50" />
+                      ) : (
+                        <FileText className="h-5 w-5 text-muted-foreground opacity-50" />
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setFiles(prev => prev.filter((_, i) => i !== idx))}
+                        className="absolute -top-1.5 -right-1.5 bg-destructive text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <X className="h-3 w-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="relative">
+                <Input
+                  type="file"
+                  multiple
+                  accept="image/*,application/pdf"
+                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
+                  onChange={(e) => {
+                    if (e.target.files) {
+                      setFiles(prev => [...prev, ...Array.from(e.target.files!)]);
+                    }
+                  }}
+                />
+                <Button type="button" variant="outline" size="sm" className="w-full gap-1.5 border-dashed pointer-events-none">
+                  <Paperclip className="h-4 w-4 text-muted-foreground" />
+                  <span className="text-muted-foreground">Attach receipt</span>
+                </Button>
+              </div>
+            </div>
+
             <DialogFooter>
               <Button
                 type="button"
@@ -1008,7 +1118,9 @@ function AddChildDialog({
               >
                 Cancel
               </Button>
-              <Button type="submit">Add sub-item</Button>
+              <Button type="submit" disabled={isUploading}>
+                {isUploading ? "Uploading…" : "Add sub-item"}
+              </Button>
             </DialogFooter>
           </form>
         </Form>
@@ -1044,6 +1156,8 @@ function EditCostDialog({
   onSubmit: (patch: Partial<CostRow>) => void;
 }) {
   const isParent = row ? !row.parent_id : true;
+  const [files, setFiles] = useState<File[]>([]);
+  const [isUploading, setIsUploading] = useState(false);
 
   const form = useForm<any>({
     resolver: zodResolver((isParent ? editParentSchema : editChildSchema) as any),
@@ -1079,21 +1193,56 @@ function EditCostDialog({
         {row && (
           <Form {...form}>
             <form
-              onSubmit={form.handleSubmit((v: any) => {
-                const patch: Partial<CostRow> = isParent
-                  ? {
-                      category: v.category,
-                      item_description: v.item_description,
-                      estimate_cost: v.estimate_cost,
+              onSubmit={form.handleSubmit(async (v: any) => {
+                if (isParent) {
+                  onSubmit({
+                    category: v.category,
+                    item_description: v.item_description,
+                    estimate_cost: v.estimate_cost,
+                  });
+                  onOpenChange(false);
+                  return;
+                }
+
+                setIsUploading(true);
+                let uploadedUrls: string[] = [];
+                try {
+                  if (files.length > 0) {
+                    for (const file of files) {
+                      const fileExt = file.name.split('.').pop();
+                      const fileName = `${Math.random().toString(36).substring(2)}.${fileExt}`;
+                      const filePath = `${row.project_id}/${fileName}`;
+                      
+                      const { error: uploadError } = await supabase.storage
+                        .from("project_attachments")
+                        .upload(filePath, file);
+                        
+                      if (uploadError) throw uploadError;
+                      
+                      const { data: { publicUrl } } = supabase.storage
+                        .from("project_attachments")
+                        .getPublicUrl(filePath);
+                        
+                      uploadedUrls.push(publicUrl);
                     }
-                  : {
-                      item_description: v.item_description,
-                      actual_cost: v.actual_cost,
-                      is_unplanned: v.is_unplanned,
-                      remarks: v.remarks ? v.remarks : null,
-                    };
-                onSubmit(patch);
-                onOpenChange(false);
+                  }
+
+                  const finalUrls = [...(row?.receipt_urls || []), ...uploadedUrls];
+
+                  onSubmit({
+                    item_description: v.item_description,
+                    actual_cost: v.actual_cost,
+                    is_unplanned: v.is_unplanned,
+                    remarks: v.remarks ? v.remarks : null,
+                    receipt_urls: finalUrls.length > 0 ? finalUrls : null,
+                  });
+                  onOpenChange(false);
+                  setFiles([]);
+                } catch (err: any) {
+                  toast.error(err.message || "Upload failed");
+                } finally {
+                  setIsUploading(false);
+                }
               })}
               className="space-y-4"
             >
@@ -1213,13 +1362,71 @@ function EditCostDialog({
                       </FormItem>
                     )}
                   />
+
+                  <div className="space-y-2 mt-4">
+                    <label className="text-sm font-medium">Receipts / Invoices</label>
+                    
+                    {row?.receipt_urls && row.receipt_urls.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mb-2">
+                        {row.receipt_urls.map((url, idx) => (
+                          <a key={`exist-${idx}`} href={url} target="_blank" rel="noreferrer" className="block border rounded overflow-hidden">
+                            {url.match(/\.(jpeg|jpg|gif|png)$/) != null ? (
+                              <img src={url} alt="Receipt" className="h-12 w-12 object-cover hover:opacity-80 transition-opacity" />
+                            ) : (
+                              <div className="h-12 w-12 bg-muted flex items-center justify-center hover:bg-muted/80 transition-colors">
+                                <FileText className="h-5 w-5 text-muted-foreground" />
+                              </div>
+                            )}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+
+                    {files.length > 0 && (
+                      <div className="flex flex-wrap gap-2 mb-2">
+                        {files.map((file, idx) => (
+                          <div key={idx} className="relative group rounded bg-muted flex items-center justify-center p-1 border h-12 w-12 text-xs text-center overflow-hidden">
+                            {file.type.startsWith('image/') ? (
+                              <ImageIcon className="h-5 w-5 text-muted-foreground opacity-50" />
+                            ) : (
+                              <FileText className="h-5 w-5 text-muted-foreground opacity-50" />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => setFiles(prev => prev.filter((_, i) => i !== idx))}
+                              className="absolute -top-1.5 -right-1.5 bg-destructive text-white rounded-full p-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    <div className="relative">
+                      <Input
+                        type="file"
+                        multiple
+                        accept="image/*,application/pdf"
+                        className="absolute inset-0 opacity-0 cursor-pointer w-full h-full z-10"
+                        onChange={(e) => {
+                          if (e.target.files) {
+                            setFiles(prev => [...prev, ...Array.from(e.target.files!)]);
+                          }
+                        }}
+                      />
+                      <Button type="button" variant="outline" size="sm" className="w-full gap-1.5 border-dashed pointer-events-none">
+                        <Paperclip className="h-4 w-4 text-muted-foreground" />
+                        <span className="text-muted-foreground">Attach more receipts</span>
+                      </Button>
+                    </div>
+                  </div>
                 </>
               )}
-              <DialogFooter>
+              <DialogFooter className="pt-2">
                 <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                   Cancel
                 </Button>
-                <Button type="submit">Save changes</Button>
+                <Button type="submit" disabled={isUploading}>{isUploading ? "Saving..." : "Save changes"}</Button>
               </DialogFooter>
             </form>
           </Form>

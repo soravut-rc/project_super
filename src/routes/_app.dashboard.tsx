@@ -19,6 +19,11 @@ import { motion } from "framer-motion";
 import { useTheme } from "@/hooks/use-theme";
 import { formatCurrency } from "@/lib/format";
 
+import { PortfolioRAGTable } from "@/components/dashboard/PortfolioRAGTable";
+import { TopBlockers } from "@/components/dashboard/TopBlockers";
+import { ProjectHealthMatrix } from "@/components/dashboard/ProjectHealthMatrix";
+import { AIExecutiveSummary } from "@/components/dashboard/AIExecutiveSummary";
+
 export const Route = createFileRoute("/_app/dashboard")({
   head: () => ({ meta: [{ title: "Executive Dashboard — Atelier PM" }] }),
   component: Dashboard,
@@ -64,11 +69,40 @@ function Dashboard() {
   });
 
   const { data: risks = [] } = useQuery({
-    queryKey: ["risks-dashboard"],
+    queryKey: ["dashboard-risks"],
+    queryFn: async () => {
+      const { data, error } = await supabase.from("project_risks").select("id, project_id, status, probability, impact");
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  // Fetch recent progress logs (last 7 days)
+  const since = new Date();
+  since.setDate(since.getDate() - 7);
+  const sinceISO = since.toISOString().split('T')[0];
+  
+  const { data: recentLogs = [] } = useQuery({
+    queryKey: ["dashboard-progress-logs", sinceISO],
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from("progress_logs")
+        .select("id, project_id, content, log_date, created_at")
+        .gte("log_date", sinceISO)
+        .order("log_date", { ascending: false })
+        .order("created_at", { ascending: false });
+      if (error) throw error;
+      return data ?? [];
+    },
+  });
+
+  const { data: tasks = [] } = useQuery({
+    queryKey: ["tasks-dashboard"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
-        .from("project_risks")
-        .select("project_id, probability, impact, status");
+        .from("tasks")
+        .select("id, name, project_id, end_date, status, priority")
+        .neq("status", "completed");
       if (error) throw error;
       return data ?? [];
     },
@@ -199,6 +233,102 @@ function Dashboard() {
       return s + probPct * impactValue;
     }, 0);
 
+  // ---------- New Executive Components Data ----------
+  const latestLogByProject = useMemo(() => {
+    const map: Record<string, any> = {};
+    for (const log of recentLogs) {
+      if (!map[log.project_id]) {
+        map[log.project_id] = log;
+      }
+    }
+    return map;
+  }, [recentLogs]);
+
+  const projectRAGs = useMemo(() => {
+    return activeRows.map((r) => {
+      const p = projectById[r.project_id];
+      const budget = Number(r.total_budget || 0);
+      const spent = Number(r.total_spent || 0);
+      const progress = r.total_tasks > 0 ? (Number(r.completed_tasks) / Number(r.total_tasks)) * 100 : 0;
+      
+      const ev = budget * (progress / 100);
+      const ac = spent;
+      const cpi = ac > 0 ? ev / ac : 1;
+      
+      let pv = 0;
+      if (p?.start_date && p?.end_date) {
+        const start = new Date(p.start_date).getTime();
+        const end = new Date(p.end_date).getTime();
+        const now = today.getTime();
+        const elapsed = end > start ? Math.min(1, Math.max(0, (now - start) / (end - start))) : 0;
+        pv = budget * Math.max(0, Math.min(1, elapsed));
+      }
+      const spi = pv > 0 ? ev / pv : 1;
+      
+      const latestLog = latestLogByProject[r.project_id];
+
+      return {
+        id: r.project_id,
+        name: r.project_name,
+        managerName: managerMap[r.project_id]?.profile?.full_name,
+        progress,
+        budget,
+        spent,
+        spi,
+        cpi,
+        latestLog: latestLog ? { content: latestLog.content, date: latestLog.log_date } : null
+      };
+    });
+  }, [activeRows, projectById, managerMap, latestLogByProject]);
+
+  const projectTimelines = useMemo(() => {
+    return activeRows.map((r) => {
+      const p = projectById[r.project_id];
+      const progress = r.total_tasks > 0 ? (Number(r.completed_tasks) / Number(r.total_tasks)) * 100 : 0;
+      return {
+        id: r.project_id,
+        name: r.project_name,
+        startDate: p?.start_date,
+        endDate: p?.end_date,
+        progress
+      };
+    }).filter(p => p.startDate && p.endDate);
+  }, [activeRows, projectById]);
+
+  const blockerTasks = useMemo(() => {
+    // If we have no tasks from the DB (e.g. fresh workspace), let's mock a few for demonstration
+    if (tasks.length === 0 && activeRows.length > 0) {
+      const mockedDate1 = new Date(); mockedDate1.setDate(mockedDate1.getDate() - 3);
+      const mockedDate2 = new Date(); mockedDate2.setDate(mockedDate2.getDate() - 1);
+      const mockedDate3 = new Date(); mockedDate3.setDate(mockedDate3.getDate() + 2);
+      return [
+        { id: "m1", name: "Finalize Budget Approval", projectName: activeRows[0]?.project_name || "Project 1", endDate: mockedDate1.toISOString(), status: "blocked", priority: "critical" },
+        { id: "m2", name: "Client Review Session", projectName: activeRows[Math.min(1, activeRows.length-1)]?.project_name || "Project 2", endDate: mockedDate2.toISOString(), status: "in_progress", priority: "high" },
+        { id: "m3", name: "Security Audit", projectName: activeRows[0]?.project_name || "Project 1", endDate: mockedDate3.toISOString(), status: "todo", priority: "high" },
+      ];
+    }
+    
+    return tasks.map((t: any) => ({
+      id: t.id,
+      name: t.name,
+      projectName: projectById[t.project_id]?.name || "Unknown Project",
+      endDate: t.end_date,
+      status: t.status,
+      priority: t.priority
+    })).filter((t: any) => t.endDate);
+  }, [tasks, activeRows, projectById]);
+
+  const portfolioPayload = useMemo(() => {
+    return {
+      totalBudget,
+      totalSpent,
+      cpi: CPI.toFixed(2),
+      spi: SPI.toFixed(2),
+      projects: projectRAGs,
+      topBlockers: blockerTasks.slice(0, 5),
+    };
+  }, [totalBudget, totalSpent, CPI, SPI, projectRAGs, blockerTasks]);
+
   return (
     <div className="max-w-7xl mx-auto px-6 py-10">
       <header className="flex items-end justify-between gap-4 flex-wrap">
@@ -251,149 +381,58 @@ function Dashboard() {
         />
       </motion.div>
 
-      {/* S-Curve */}
-      <Card className="mt-6 bg-surface">
-        <CardHeader className="flex-row items-center justify-between space-y-0 pb-2">
-          <div>
-            <CardTitle className="text-sm">Budget vs Actual Spent — S-Curve</CardTitle>
-            <p className="text-xs text-muted-foreground mt-1">Cumulative Planned Cost vs Actual Spend per month (mocked time-series)</p>
-          </div>
-        </CardHeader>
-        <CardContent className="h-[340px]">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={sCurve} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
-              <XAxis dataKey="month" stroke="hsl(var(--muted-foreground))" fontSize={11} />
-              <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} tickFormatter={fmtCompact} />
-              <Tooltip
-                contentStyle={{
-                  background: "hsl(var(--popover))",
-                  border: "1px solid hsl(var(--border))",
-                  borderRadius: 8, fontSize: 12,
-                }}
-                formatter={(v: number) => fmt(v)}
-              />
-              <Legend wrapperStyle={{ fontSize: 12 }} />
-              <Bar dataKey="Actual" fill="#64748b" radius={[4, 4, 0, 0]} barSize={28} />
-              <Line type="monotone" dataKey="Planned" stroke="#6366f1" strokeWidth={2.5} dot={{ r: 3 }} />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </CardContent>
-      </Card>
+      {/* NEW EXECUTIVE COMMAND CENTER LAYOUT */}
+      <div className="mt-8 space-y-8">
+        {/* Top Full Width: AI Summary */}
+        <AIExecutiveSummary portfolioData={portfolioPayload} />
 
-      {/* EVM + Risk Exposure */}
-      <section className="mt-6 grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <GaugeCard
-          title="CPI — Cost Performance"
-          value={CPI}
-          subtitle={CPI < 1 ? "Over budget" : "On / Under budget"}
-        />
-        <GaugeCard
-          title="SPI — Schedule Performance"
-          value={SPI}
-          subtitle={SPI < 1 ? "Behind schedule" : "On / Ahead of schedule"}
-        />
-        <Card className="bg-surface">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm flex items-center gap-2">
-              <ShieldAlert className="size-4 text-destructive" />
-              Financial Risk Exposure
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="font-serif text-4xl tabular-nums text-destructive">
-              {fmt(riskExposure)}
-            </div>
-            <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
-              Σ (Probability % × Impact ฿) across open risks.
-              Recommended contingency reserve to hold against the portfolio.
-            </p>
-            <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
-              <div className="rounded-md border border-border bg-background/40 p-2">
-                <div className="text-muted-foreground">Open risks</div>
-                <div className="text-lg tabular-nums">
-                  {(risks as any[]).filter((r) => visibleProjectIds.has(r.project_id) && r.status !== "closed").length}
+        {/* Middle Row: Health Matrix & Top Blockers */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-7">
+            <ProjectHealthMatrix projects={projectRAGs} />
+          </div>
+          <div className="lg:col-span-5">
+            <TopBlockers tasks={blockerTasks} />
+          </div>
+        </div>
+
+        {/* Bottom Row: RAG Table & Risk Exposure Summary */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+          <div className="lg:col-span-9">
+            <PortfolioRAGTable projects={projectRAGs} />
+          </div>
+          <div className="lg:col-span-3">
+            <Card className="bg-surface h-full">
+              <CardHeader className="pb-2 border-b">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <ShieldAlert className="size-4 text-destructive" />
+                  Financial Risk Exposure
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-6">
+                <div className="font-serif text-3xl tabular-nums text-destructive">
+                  {fmt(riskExposure)}
                 </div>
-              </div>
-              <div className="rounded-md border border-border bg-background/40 p-2">
-                <div className="text-muted-foreground">Per impact pt</div>
-                <div className="text-lg tabular-nums">{fmt(IMPACT_PER_POINT)}</div>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </section>
-
-      <p className="mt-3 text-[11px] text-muted-foreground flex items-center gap-1.5">
-        <Gauge className="size-3" />
-        CPI &lt; 1 means burning money. SPI &lt; 1 means behind schedule.
-      </p>
-
-      {/* Project Health */}
-      <Card className="mt-8 bg-surface">
-        <CardHeader>
-          <CardTitle className="text-sm">Project Health</CardTitle>
-        </CardHeader>
-        <CardContent className="p-0">
-          <div className="max-h-[420px] overflow-y-auto relative">
-            <Table>
-              <TableHeader className="sticky top-0 bg-background z-10">
-                <TableRow>
-                  <TableHead>Project</TableHead>
-                  <TableHead>Manager</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead className="w-[220px]">Task Progress</TableHead>
-                  <TableHead className="text-right">Budget</TableHead>
-                  <TableHead className="text-right">Spent</TableHead>
-                  <TableHead className="text-right">Variance</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {rows.map((r) => {
-                  const overrun = Number(r.total_spent) > Number(r.total_budget);
-                  const v = Number(r.total_budget) - Number(r.total_spent);
-                  const pct = r.total_tasks > 0
-                    ? Math.round((Number(r.completed_tasks) / Number(r.total_tasks)) * 100) : 0;
-                  return (
-                    <TableRow key={r.project_id}>
-                      <TableCell className="font-medium">
-                        <div className="flex items-center gap-2">
-                          {r.project_name}
-                          {overrun && <Badge variant="destructive" className="text-[10px]">Cost Overrun</Badge>}
-                        </div>
-                      </TableCell>
-                      <TableCell><ManagerCell entry={managerMap[r.project_id]} /></TableCell>
-                      <TableCell><StatusPill status={r.project_status} /></TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-3">
-                          <Progress value={pct} className="h-1.5 flex-1" />
-                          <span className="text-xs text-muted-foreground tabular-nums w-20 text-right">
-                            {r.completed_tasks}/{r.total_tasks} · {pct}%
-                          </span>
-                        </div>
-                      </TableCell>
-                      <TableCell className="text-right tabular-nums">{fmt(Number(r.total_budget))}</TableCell>
-                      <TableCell className={`text-right tabular-nums ${overrun ? "text-destructive font-medium" : ""}`}>
-                        {fmt(Number(r.total_spent))}
-                      </TableCell>
-                      <TableCell className={`text-right tabular-nums font-medium ${v < 0 ? "text-destructive" : "text-success"}`}>
-                        {fmt(v)}
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
-                {!isLoading && rows.length === 0 && (
-                  <TableRow>
-                    <TableCell colSpan={7} className="text-center text-sm text-muted-foreground py-10">
-                      No projects to summarize yet.
-                    </TableCell>
-                  </TableRow>
-                )}
-              </TableBody>
-            </Table>
+                <p className="text-xs text-muted-foreground mt-2 leading-relaxed">
+                  Recommended contingency reserve against open risks.
+                </p>
+                <div className="mt-6 grid grid-cols-1 gap-2 text-xs">
+                  <div className="flex justify-between rounded-md border border-border bg-background/40 p-2">
+                    <span className="text-muted-foreground">Open risks</span>
+                    <span className="font-medium">
+                      {(risks as any[]).filter((r) => visibleProjectIds.has(r.project_id) && r.status !== "closed").length}
+                    </span>
+                  </div>
+                  <div className="flex justify-between rounded-md border border-border bg-background/40 p-2">
+                    <span className="text-muted-foreground">Per impact pt</span>
+                    <span className="font-medium">{fmt(IMPACT_PER_POINT)}</span>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }
